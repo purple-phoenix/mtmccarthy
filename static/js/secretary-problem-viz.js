@@ -211,6 +211,46 @@ class SecretaryProblemViz {
         this.render();
     }
 
+    // Bar grid columns. They are equal, so each phase label is as wide as its
+    // share of the candidates and the strip fits the card on a desktop, except
+    // that the chosen and the best candidate get room for a three-digit score
+    // inside their border. On a phone the strip scrolls sideways.
+    barColumns() {
+        return Array.from({ length: this.numCandidates }, (_, idx) =>
+            idx === this.selectedIndex || idx === this.bestIndex ? 'minmax(1.5rem, 1fr)' : 'minmax(0.75rem, 1fr)'
+        ).join(' ');
+    }
+
+    // The phase labels are the first row of the bar grid, each spanning its
+    // own candidates' columns, so they stay over their bars and scroll with
+    // them. A phase with no candidates gets no label.
+    phaseLabels() {
+        if (this.candidates.length === 0) {
+            return '';
+        }
+        const phases = [
+            { id: 'explore', name: 'Explore Phase', color: 'text-blue-600', span: this.lookSeeCount },
+            { id: 'select', name: 'Select Phase', color: 'text-orange-600', span: this.selectedIndex + 1 - this.lookSeeCount },
+            { id: 'not-seen', name: 'Not Seen', color: 'text-gray-500', span: this.numCandidates - this.selectedIndex - 1 }
+        ].filter(phase => phase.span > 0);
+
+        return phases.map((phase, i) => {
+            const last = i === phases.length - 1;
+            // Every label but the last reaches over the column gap, so its
+            // divider sits between the two phases and the underline is unbroken
+            const divider = last ? '' : 'border-r-2 border-gray-300';
+            const reach = last ? '' : ' margin-right: -2px;';
+            // A name wider than its phase spills onto the neighbouring labels
+            // (wide ones, then) on a white backing that hides the divider behind
+            // it. A short last phase spills leftwards, to stay inside the grid.
+            const align = last && phase.span < 8 ? 'flex-end' : 'center';
+            return `<div class="flex text-sm font-semibold ${phase.color} ${divider}" data-phase="${phase.id}"
+                 style="grid-column: span ${phase.span}; justify-content: ${align}; padding-bottom: 0.5rem; border-bottom: 2px solid #e5e7eb; margin-bottom: 1.5rem;${reach}">
+                <span style="white-space: nowrap; padding: 0 0.25rem; background: white; position: relative; z-index: 1;">${phase.name}</span>
+            </div>`;
+        }).join('');
+    }
+
     render() {
         const currentRank = this.candidates.length > 0 ? 
             (() => {
@@ -291,13 +331,8 @@ class SecretaryProblemViz {
 
                 <div class="candidates-visualization mb-4">
                     <h3 class="text-xl font-bold mb-4 text-gray-900">Latest Simulation</h3>
-                    <div class="phase-labels mb-2 flex text-sm font-semibold">
-                        <div style="width: ${(this.lookSeeCount / this.numCandidates * 100)}%;" class="text-center text-blue-600 border-r-2 border-gray-300">Explore Phase</div>
-                        <div style="width: ${((this.selectedIndex + 1 - this.lookSeeCount) / this.numCandidates * 100)}%;" class="text-center text-orange-600 border-r-2 border-gray-300">Select Phase</div>
-                        <div style="width: ${((this.numCandidates - this.selectedIndex - 1) / this.numCandidates * 100)}%;" class="text-center text-gray-500">Not Seen</div>
-                    </div>
-                    
-                    <div class="candidates-grid" style="grid-template-columns: repeat(${this.numCandidates}, 1fr);">
+                    <div class="candidates-grid" style="grid-template-columns: ${this.barColumns()}; padding: 0.5rem;">
+                        ${this.phaseLabels()}
         `;
 
         this.candidates.forEach((candidate, idx) => {
@@ -307,10 +342,12 @@ class SecretaryProblemViz {
             let textColor = 'text-gray-700';
             let label = '';
             let statusText = 'not seen';
+            // Labels wider than a bar stay inside the grid at either end
+            const edge = idx === 0 ? 'left: 0;' : (idx === this.numCandidates - 1 ? 'right: 0;' : '');
             
             if (idx === this.bestIndex) {
                 borderColor = 'border-2 border-yellow-400';
-                label = '<div class="absolute -top-6 text-xs font-bold text-yellow-600">★ Best</div>';
+                label = `<div class="absolute -top-6 text-xs font-bold text-yellow-600" style="white-space: nowrap; ${edge}">★ Best</div>`;
             }
             
             if (candidate.status === 'explored') {
@@ -327,12 +364,14 @@ class SecretaryProblemViz {
                 borderColor = isOptimal ? 'border-green-600' : 'border-orange-600';
                 borderColor += ' border-2';
                 textColor = 'text-white font-bold';
-                label += '<div class="absolute -bottom-6 text-xs font-bold">SELECTED</div>';
+                label += `<div class="absolute -bottom-6 text-xs font-bold" style="${edge}">SELECTED</div>`;
                 statusText = 'selected';
             }
             
             // Show the score of every candidate who was interviewed, and of the best one
             const showScore = candidate.status !== 'not_seen' || idx === this.bestIndex;
+            // Numbers go under the first and last bars, the chosen and the best:
+            // two side by side would not fit in the narrow columns
             
             html += `
                 <div class="candidate-card relative flex flex-col items-center" data-status="${candidate.status}">
@@ -342,7 +381,7 @@ class SecretaryProblemViz {
                          title="Candidate ${idx + 1}: Score ${candidate.score.toFixed(3)} (${statusText})">
                         ${showScore ? (candidate.score * 100).toFixed(0) : ''}
                     </div>
-                    ${idx === this.selectedIndex || idx === this.bestIndex || idx < 3 || idx >= this.numCandidates - 3 ? 
+                    ${idx === this.selectedIndex || idx === this.bestIndex || idx === 0 || idx === this.numCandidates - 1 ?
                       `<div class="mt-1 text-xs text-gray-600">#${idx + 1}</div>` : ''}
                 </div>
             `;

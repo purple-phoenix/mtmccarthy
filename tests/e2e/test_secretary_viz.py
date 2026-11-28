@@ -8,6 +8,8 @@ does not depend on how the simulation tracks its own state.
 The page adds one result by itself when it loads, so each test presses Reset
 first.
 """
+import random
+
 import pytest
 
 from test_smoke import offline_page  # noqa: F401  (fixture re-export)
@@ -41,6 +43,11 @@ TRACK_TIMERS = """
 # look-see phase (best score 0.50). Candidates 19 to 24 are interviewed and do
 # not beat it, candidate 25 does and is chosen, and 26 to 50 are never reached.
 SCRIPTED_SCORES = [0.50] + [0.30] * 17 + [0.10] * 6 + [0.90] + [0.20] * 25
+
+# Candidate 19, the first after the look-see phase, beats the threshold.
+FIRST_AFTER_EXPLORE_SCORES = [0.50] + [0.30] * 17 + [0.90] + [0.20] * 31
+# Nobody beats the threshold, so candidate 50 is taken and none goes unseen.
+NOBODY_BEATS_THRESHOLD_SCORES = [0.50] + [0.30] * 17 + [0.10] * 32
 
 
 def open_simulation(offline_page, app_server, path=POST_PATHS[0]):
@@ -224,4 +231,72 @@ def test_passed_over_candidates_are_drawn_apart_from_never_seen(offline_page, ap
     assert looks('passed_over').isdisjoint(looks('selected'))
     assert 'passed over' in cards[18]['title']
     assert 'not seen' in cards[49]['title']
+    assert errors == []
+
+
+def run_single_with_scores(page, scores):
+    """Run one simulation whose candidates get these scores, in order."""
+    page.evaluate("""(scores) => {
+        const realRandom = Math.random;
+        let next = 0;
+        Math.random = () => scores[next++];
+        try {
+            document.getElementById('run-single').click();
+        } finally {
+            Math.random = realRandom;
+        }
+    }""", scores)
+    wait_for_timers(page)
+
+
+@pytest.mark.parametrize('width', [390, 1280])
+def test_phase_labels_sit_over_their_bars(offline_page, app_server, width):
+    page, errors = offline_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    open_simulation(offline_page, app_server)
+    # (name, scores, the candidate chosen when the run is scripted)
+    runs = [
+        ('scripted', SCRIPTED_SCORES, 25),
+        ('first after the explore phase', FIRST_AFTER_EXPLORE_SCORES, 19),
+        ('nobody beats the threshold', NOBODY_BEATS_THRESHOLD_SCORES, 50),
+    ]
+    rng = random.Random(24)
+    runs += [(f'random {n}', [rng.random() for _ in range(50)], None) for n in range(1, 6)]
+
+    for name, scores, chosen in runs:
+        run_single_with_scores(page, scores)
+        layout = page.evaluate("""() => {
+            const viz = document.querySelector('.candidates-visualization');
+            const phaseOf = {explored: 'Explore Phase', passed_over: 'Select Phase',
+                             selected: 'Select Phase', not_seen: 'Not Seen'};
+            // A label is the outermost element whose whole text is its phase name
+            const labels = {};
+            viz.querySelectorAll('*').forEach((node) => {
+                const text = node.textContent.trim();
+                if (Object.values(phaseOf).includes(text)
+                        && node.parentElement.textContent.trim() !== text) {
+                    const box = node.getBoundingClientRect();
+                    labels[text] = {left: box.left, right: box.right};
+                }
+            });
+            const bars = [...viz.querySelectorAll('.candidate-card')].map((card, i) => {
+                const box = card.querySelector('.candidate-bar').getBoundingClientRect();
+                return {candidate: i + 1, status: card.dataset.status,
+                        phase: phaseOf[card.dataset.status], centre: (box.left + box.right) / 2};
+            });
+            return {labels, bars};
+        }""")
+        labels, bars = layout['labels'], layout['bars']
+        if chosen is not None:
+            assert bars[chosen - 1]['status'] == 'selected', name
+
+        # Every bar's centre is under the label of its own phase, and no
+        # label is drawn for a phase with no candidates in it.
+        misplaced = [
+            (bar['candidate'], bar['phase']) for bar in bars
+            if bar['phase'] not in labels
+            or not labels[bar['phase']]['left'] <= bar['centre'] <= labels[bar['phase']]['right']
+        ]
+        assert misplaced == [], f'{name} at {width}px: bars outside their phase label {misplaced}'
+        assert set(labels) == {bar['phase'] for bar in bars}, f'{name} at {width}px'
     assert errors == []
