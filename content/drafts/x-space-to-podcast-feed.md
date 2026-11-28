@@ -44,7 +44,7 @@ The "one command" is `bash catalog/scripts/parallel-pipeline.sh catalog/spaces/q
 
 ## Stage 1: Downloading the Space
 
-X doesn't offer a download button, but **yt-dlp** has an extractor for Spaces. As long as the host enabled recording, yt-dlp can resolve the URL and pull the audio as an `.m4a`. (That held through October 2026. Since November X issues longer Space IDs that yt-dlp 2026.08.19 does not recognise, so newer Spaces need a workaround the download script does not have yet.)
+X doesn't offer a download button, but **yt-dlp** has an extractor for Spaces. As long as the host enabled recording, yt-dlp can resolve the URL and pull the audio as an `.m4a`. (That held through October 2026. In November X started issuing 14-character Space IDs, but through yt-dlp 2026.10.26 the extractor matched only the first 13 characters. The 2026.11.23 release updated the X Spaces extractor to accept IDs of 13 or more characters.)
 
 `download-space.sh` handles one URL. It first asks yt-dlp for metadata without downloading anything, builds a filename from the date and a slugified title, and only downloads if that file isn't already there:
 
