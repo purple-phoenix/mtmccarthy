@@ -80,13 +80,15 @@ def test_case_study_page_renders_every_section(client, slug):
         assert f'TODO: {todo}' in text
 
 
+# Fragments of corrected claims. Refreshing a dated count in projects.json
+# means updating its fragment here too.
 @pytest.mark.parametrize(('slug', 'expected'), [
     ('jtworldteacher', (
         'May to November 2026',
         'documented eight-step process',
         'The RSS feed declares audio/mp4.',
         'pushes to main that change the site or workflow',
-        '28 Python tests across the Spotify kit and cut-review scripts',
+        '28 Python tests across the Spotify kit and cut-review scripts as of November 18, 2026',
         '45 / 85 commits with a Claude co-author trailer as of November 18, 2026',
         'After the episode PR merges',
         'All 24 published episodes had written show notes as of November 18, 2026.',
@@ -110,11 +112,14 @@ def test_case_study_page_renders_every_section(client, slug):
     ('astroai-chart-engine-cutover', (
         '12 of 13 charts compared against direct Swiss Ephemeris calls',
         '13 compared element by element, 2 DST inputs rejected by design',
+        'checks the planets of the two baseline charts against NASA JPL Horizons',
+        'For the two baseline charts, the Ascendant, MC, and all 12 house cusps',
+        'house cusp difference vs direct Swiss Ephemeris (two baseline charts)',
     )),
     ('thrive-beyond-coaching', (
-        'six fixed-price offerings',
+        'four fixed prices at launch',
         'The 12-week monthly checkout creates a subscription tagged for three installment payments.',
-        'The 6-week program also offers a two-payment option.',
+        'As of November 16, 2026, the catalog has grown to six fixed prices across four paid offerings',
     )),
 ])
 def test_corrected_case_study_claims_are_visible(client, slug, expected):
@@ -129,7 +134,9 @@ def test_corrected_case_study_claims_are_visible(client, slug, expected):
 @pytest.mark.parametrize(('slug', 'obsolete'), [
     ('jtworldteacher', ('Six earlier episodes', 'add-episode', 'single skill run')),
     ('astroai-at-most-once-publishing', ('128 tests',)),
-    ('astroai-chart-engine-cutover', ('13 of the 15 edge-case charts',)),
+    ('astroai-chart-engine-cutover', ('13 of the 15 edge-case charts',
+                                      'against NASA JPL Horizons and independent ephemeris calls')),
+    ('thrive-beyond-coaching', ('six fixed-price offerings',)),
 ])
 def test_case_study_omits_obsolete_claims(client, slug, obsolete):
     text = page_text(client, f'/projects/{slug}')

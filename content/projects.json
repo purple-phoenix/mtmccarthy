@@ -173,7 +173,7 @@
   {
     "slug": "astroai-chart-engine-cutover",
     "title": "AstroAI: An Evidence-Backed Chart Engine Cutover",
-    "description": "Moved AstroAI's natal chart computation from a paid hosted API to local Swiss Ephemeris math. The cutover was approved on an offline fidelity harness that checks every planet, angle, and house cusp of 15 edge-case charts against NASA JPL Horizons and independent ephemeris calls.",
+    "description": "Moved AstroAI's natal chart computation from a paid hosted API to local Swiss Ephemeris math. The cutover was approved on an offline fidelity harness that runs 15 chart inputs: it checks every planet, angle, and house cusp of 13 charts against direct Swiss Ephemeris calls, checks the planets of the two baseline charts against NASA JPL Horizons, and confirms that the two DST inputs are rejected rather than guessed.",
     "tags": [
       "Python",
       "Swiss Ephemeris",
@@ -216,7 +216,7 @@
       ],
       "verification": [
         "Against NASA JPL Horizons, the worst planet difference across the two baseline charts was 1.9\" (about 0.0005°), roughly 30x inside the arc-minute bar. Regression tests pin those Horizons values with a 0.02° tolerance and run offline.",
-        "The Ascendant, MC, and all 12 house cusps matched direct Swiss Ephemeris calls to 0.000\".",
+        "For the two baseline charts, the Ascendant, MC, and all 12 house cusps matched direct Swiss Ephemeris calls to 0.000\".",
         "For 12 of 13 charts compared against direct Swiss Ephemeris calls, the worst difference rounded to 0.00\". Paris 1900 differs only from the independent reference because of historical local-mean-time and Delta-T modelling that local and hosted engines share. The local engine rejects both DST inputs.",
         "64 regression tests cover the switch: test_chart_engine.py (34), test_chart_fidelity.py (21), and test_chart_engine_validation.py (9).",
         "The harness surfaced a migration trap: a legacy aspects API in the new library version silently drops the lunar nodes. The real engine uses the newer API instead."
@@ -232,7 +232,7 @@
         },
         {
           "value": "0.000\"",
-          "label": "house cusp difference vs direct Swiss Ephemeris"
+          "label": "house cusp difference vs direct Swiss Ephemeris (two baseline charts)"
         },
         {
           "value": "1-30 s → ms",
@@ -376,7 +376,7 @@
         "npm run build validates every episode against the schema and regenerates the feed, and CI runs the same build before deploying.",
         "The feed was checked with the podba.se validator. Its only failure, byte-range support, was confirmed as a false negative: a curl range request to R2 returns 206 Partial Content.",
         "Release checklist: confirm the public audio URL returns 200 with the right Content-Type and Content-Length and a 206 for a range request, and don't push if that check fails.",
-        "A timezone regression test for episode publish dates, and 28 Python tests across the Spotify kit and cut-review scripts."
+        "A timezone regression test for episode publish dates, and 28 Python tests across the Spotify kit and cut-review scripts as of November 18, 2026."
       ],
       "metrics": [
         {
@@ -441,8 +441,8 @@
         "Stripe webhooks can be retried or delivered more than once, so capping has to be idempotent, and a failure has to be retried rather than lost."
       ],
       "built": [
-        "Checkout Sessions created on the server (no static Payment Links), with a pinned Stripe API version and a server-side price catalog: six fixed-price offerings, a $50 to $100 sliding scale for single sessions, and donations of at least $1.",
-        "The 12-week monthly checkout creates a subscription tagged for three installment payments. The 6-week program also offers a two-payment option.",
+        "Checkout Sessions created on the server (no static Payment Links), with a pinned Stripe API version and a server-side price catalog: four fixed prices at launch, a $50 to $100 sliding scale for single sessions, and donations of at least $1.",
+        "The 12-week monthly checkout creates a subscription tagged for three installment payments.",
         "A signature-verified webhook. On checkout.session.completed, it converts the subscription into a subscription schedule with a single 3-month phase and end_behavior set to cancel.",
         "Idempotent capping. A schedule counts as capped only if it is set to cancel and has a bounded phase. A schedule that exists but isn't capped yet is repaired in place, and a failed cap returns 500 so Stripe retries the event.",
         "The Stripe client is passed in, so the capping logic is a pure, testable unit."
@@ -472,7 +472,8 @@
       ],
       "results": [
         "Every offering on the public shop page goes through server-priced Stripe Checkout, and the monthly plan ends itself after the third payment without anyone touching Stripe.",
-        "The whole checkout and installment change shipped on the morning of 2026-07-11, from the first commit at 05:36 to the final docs sync at 07:24."
+        "The whole checkout and installment change shipped on the morning of 2026-07-11, from the first commit at 05:36 to the final docs sync at 07:24.",
+        "As of November 16, 2026, the catalog has grown to six fixed prices across four paid offerings, including a 6-week program that can be paid in full or in two monthly installments."
       ],
       "todos": [
         "Number of clients who have used checkout or the installment plan (only if the client is comfortable sharing it).",
