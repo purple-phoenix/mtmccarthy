@@ -59,7 +59,7 @@ Anyone who has watched a model degrade because production data wandered away fro
 
 ## Base Rates: The Crowd of Lookalikes
 
-A fingerprint is only useful if it is rare. In the recording, about a dozen Apple addresses sat within 0.4 ppm of each other. Same maker, similar parts, crystals cut close together. Inside that crowd the page repeatedly flagged addresses as possibly sharing one crystal, and once it found a new address that fit two old ones. As the method notes put it, that is a crowd the quartz alone does not sort out.
+A fingerprint is only useful if it is rare. In the recording, about a dozen Apple addresses sat within 0.4 ppm of each other. Same maker, similar parts, crystals cut close together. Inside that crowd the page repeatedly flagged addresses heard at the same time as possibly sharing one crystal. As the method notes put it, that is a crowd the quartz alone does not sort out. (Elsewhere in the recording, among devices that advertise no maker at all, one new address fit two old ones equally well, and the page said so: 2 CRYSTALS MATCH.)
 
 So the matcher's error rate is not a property of the matcher. It depends on the room. A lone device with an unusual crystal stands out clearly. In a room full of similar phones, the same threshold says much less.
 
@@ -71,7 +71,7 @@ Across two 20-hour collections they observed 647 unique devices, and 47.1% of th
 
 Their conclusion about defences is the uncomfortable part. Because the imperfections are baked into the radio hardware, the paper says this cannot be defended against with a simple software or firmware update. The defence they propose is a change to the chipset itself: add a random, time-varying extra frequency offset so the crystal's own error is hidden.
 
-One small lesson in reading sources. The sdrtop method notes summarise the study as finding that cheap receivers blurred the fingerprint. The paper's own test points the other way: a $179 LimeSDR-Mini measured a single iPhone's offset with a standard deviation of 114 Hz, against 102 Hz for a $3,400 USRP. About as stable. (To be fair, the paper's abstract does list inexpensive radios among the challenges, and both of those radios used temperature-compensated oscillators, which the author's own receiver does not.) It does not change the page's conclusions, and I only caught it because the notes linked the paper. Summaries drift too. Check the source when it is one click away.
+One small lesson in reading sources. The sdrtop method notes summarise the study as finding that cheap receivers blurred the fingerprint. The paper's own test points the other way: a $179 LimeSDR-Mini measured a single iPhone's offset with a standard deviation of 114 Hz, against 102 Hz for a $3,400 USRP. About as stable. (To be fair, the paper's abstract does list inexpensive radios among the challenges, and both of those radios used temperature-compensated oscillators. The author's own receiver runs unreferenced, and the method notes say its drift is not in the sigma.) It does not change the page's conclusions, and it only surfaced because the notes linked the paper. Summaries drift too. Check the source when it is one click away.
 
 ## Designing for Dual Use
 
