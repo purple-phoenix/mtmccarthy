@@ -6,7 +6,9 @@ full route inventory, so new routes (sitemap, feeds, ...) can land freely.
 import json
 
 import pytest
+from markupsafe import escape
 
+import app as site
 from conftest import PROJECT_ROOT
 
 PUBLIC_PAGES = [
@@ -86,3 +88,31 @@ def test_study_tools_are_self_contained_and_privacy_scrubbed(client):
         body = client.get(f'/study/{slug}').data
         for token in forbidden:
             assert token not in body
+
+
+@pytest.mark.parametrize('slug', site.STUDY_TOOLS)
+def test_study_tool_share_tags(client, monkeypatch, slug):
+    origin = 'https://portfolio.example'
+    monkeypatch.setattr(site, 'SITE_URL', origin)
+    path = f'/study/{slug}'
+    tool = site.STUDY_TOOLS[slug]
+    title = escape(f"{tool['title']} Study Tool — Matt McCarthy")
+    description = escape(f"{tool['description']} Answers are checked locally in your browser.")
+    image = f'{origin}/static/images/profile.jpg'
+
+    response = client.get(path, query_string={'ref': 'share'})
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert f'<title>{title}</title>' in html
+    assert f'<meta name="description" content="{description}">' in html
+    assert f'<link rel="canonical" href="{origin}{path}">' in html
+    assert '<meta property="og:type" content="website">' in html
+    assert '<meta property="og:site_name" content="Matt McCarthy">' in html
+    assert f'<meta property="og:title" content="{title}">' in html
+    assert f'<meta property="og:description" content="{description}">' in html
+    assert f'<meta property="og:url" content="{origin}{path}">' in html
+    assert f'<meta property="og:image" content="{image}">' in html
+    assert '<meta name="twitter:card" content="summary">' in html
+    assert f'<meta name="twitter:title" content="{title}">' in html
+    assert f'<meta name="twitter:description" content="{description}">' in html
+    assert f'<meta name="twitter:image" content="{image}">' in html
