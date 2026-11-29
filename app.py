@@ -82,7 +82,13 @@ def _parse_blog_post(file_path):
     for line in front_matter.split('\n'):
         if ':' in line:
             key, value = line.split(':', 1)
-            metadata[key.strip()] = value.strip().strip('"\'')
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1]:
+                if value[0] == '"':
+                    value = re.sub(r'\\(["\\])', r'\1', value[1:-1])
+                elif value[0] == "'":
+                    value = value[1:-1].replace("''", "'")
+            metadata[key.strip()] = value
 
     metadata['slug'] = os.path.splitext(os.path.basename(file_path))[0]
     # Configure markdown with extensions
