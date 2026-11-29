@@ -69,15 +69,18 @@ def test_projects_page_lists_every_case_study_and_strength(client):
 
 
 @pytest.mark.parametrize('slug', [p['slug'] for p in case_studies()])
-def test_case_study_page_renders_every_section(client, slug):
+def test_case_study_page_renders_every_section_without_todos_in_production(client, slug, monkeypatch):
+    monkeypatch.setitem(site.app.config, 'DEBUG', False)
     study = next(p for p in case_studies() if p['slug'] == slug)
     text = page_text(client, f'/projects/{slug}')
     for heading in ('The problem', 'Constraints', 'What I built', "How it's verified", 'Results'):
         assert heading in text
     for metric in study['case_study'].get('metrics', []):
         assert metric['value'] in text
+    assert 'data-todo' not in text
+    assert 'TODO' not in text
     for todo in study['case_study'].get('todos', []):
-        assert f'TODO: {todo}' in text
+        assert todo not in text
 
 
 # Fragments of corrected claims. Refreshing a dated count in projects.json
@@ -152,14 +155,16 @@ def test_unpublished_repos_are_never_linked(client, slug):
     assert 'github.com' not in page_text(client, f'/projects/{slug}').split('<footer', 1)[0]
 
 
-def test_todos_render_visibly(client, projects_file):
+def test_todos_render_in_debug_mode(client, projects_file, monkeypatch):
+    monkeypatch.setitem(site.app.config, 'DEBUG', True)
     projects_file([VALID_STUDY])
     text = page_text(client, '/projects/study')
     assert 'data-todo' in text
     assert 'TODO: A number only Matt has.' in text
 
 
-def test_case_study_without_todos_has_no_todo_box(client, projects_file):
+def test_case_study_without_todos_has_no_todo_box(client, projects_file, monkeypatch):
+    monkeypatch.setitem(site.app.config, 'DEBUG', True)
     study = copy.deepcopy(VALID_STUDY)
     del study['case_study']['todos']
     projects_file([study])
