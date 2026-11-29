@@ -2,91 +2,90 @@
 title: "Your Phone's New Bluetooth Address Doesn't Hide Its Crystal"
 date: "2026-11-28"
 category: "Security"
-excerpt: "Phones change their Bluetooth address every few minutes so they are harder to follow. The quartz crystal inside keeps the same tiny frequency error the whole time. Here's how that fingerprint works, and how you evaluate a matcher when nobody can give you labels."
+excerpt: "Phones change their Bluetooth address every few minutes so they are harder to follow. The radio sending it keeps the same tiny manufacturing flaws the whole time. Here's what a UC San Diego study found when it tried to track phones that way, and how you evaluate a tracker when nobody can give you labels."
 read_time: "10"
 ---
 
-Your phone changes its Bluetooth Low Energy address every few minutes. That is a deliberate privacy feature: if the name on the packets keeps changing, a listener cannot follow one device around a building by its address alone.
+Your phone changes its Bluetooth Low Energy address every ten to fifteen minutes. That is a deliberate privacy feature: if the name on the packets keeps changing, a listener cannot follow one device around a building by its address alone.
 
-But an address is only what the phone *says*. The radio saying it is the same piece of hardware before and after the change, and hardware has habits. This week a hobbyist who goes by [MusiThang](https://x.com/lszlvctr/status/2126726564998005087), the creator of the open-source radio tool [sdrtop](https://github.com/musithang/sdrtop), published a small page called ["The flaw in the quartz"](https://github.com/musithang/sdrtop/blob/main/research/quartz/README.md) that makes one of those habits visible. It plots nearby devices by a physical error in their transmitter, and when one address goes quiet and a new one starts in the same spot, it draws a dashed line and asks: **NEW ADDRESS, SAME QUARTZ?**
+But an address is only what the phone *says*. The radio saying it is the same piece of hardware before and after the change, and hardware has habits. In 2022 a team at UC San Diego (Hadi Givehchian, Nishant Bhaskar and colleagues) published ["Evaluating Physical-Layer BLE Location Tracking Attacks on Mobile Devices"](https://wcsng.ucsd.edu/files/sp22_paper.pdf) at the IEEE Symposium on Security and Privacy ([IEEE Xplore](https://ieeexplore.ieee.org/document/9833758)). They asked whether those habits are enough to track a phone in the real world, among hundreds of others.
 
-The effect is not new. It was studied at scale in a 2022 UC San Diego paper, which I'll get to. What caught my attention is the question mark. I build test infrastructure for a living, and this page is a tidy example of a problem I care about: a matcher that has to be evaluated with no ground truth. All the measurements below come from the author's published recording and write-up. I have not pointed a radio at anything.
+I build test infrastructure for a living, and what I like about this paper is less the attack than the evaluation. It is a matcher that has to be scored in the wild, where nobody can say which packets really came from which phone. Every measurement below comes from the paper. I have not pointed a radio at anything.
 
 ## A Clock That Runs a Little Fast
 
-Every Bluetooth chip keeps time with a quartz crystal, and no two crystals are cut exactly alike. Each one runs slightly fast or slightly slow, by an amount measured in parts per million (ppm). To get a feel for the scale: a watch that runs 3 ppm fast gains about a quarter of a second a day (3 millionths of 86,400 seconds is 0.26 seconds).
+Every Bluetooth chip keeps time with a quartz crystal, and no two crystals are cut exactly alike. Each one runs slightly fast or slightly slow. To get a feel for the scale: a watch that runs 3 parts per million fast gains about a quarter of a second a day (3 millionths of 86,400 seconds is 0.26 seconds).
 
-A radio uses the same crystal to generate its carrier frequency, so the timing error shows up on the air. The device transmits a little off the channel's nominal frequency, and a receiver can measure by how much. This is the carrier frequency offset. It differs from device to device, it drifts slowly with temperature, and, crucially, it does not change when the address does.
+A radio uses the same crystal to generate its carrier frequency, so the timing error shows up on the air. The device transmits a little off the channel's nominal frequency, and a receiver can measure by how much. This is the carrier frequency offset, or CFO. At Bluetooth's 2.4 GHz, one part per million is about 2.4 kHz (my arithmetic, not the paper's).
+
+The paper pairs it with a second flaw from the same transmitter chain, the I/Q offset, which shifts the whole signal slightly off centre. Neither changes when the address does. Together they make each device a point on a two-dimensional chart.
+
+## Measuring It Was the Hard Part
+
+Wi-Fi fingerprinting of this kind was already known. Bluetooth is harder, and the reason is a nice detail. A Wi-Fi packet opens with 320 known samples that a receiver can measure against. A Bluetooth LE packet has 8. With only those, the paper puts the theoretical limit on frequency offset at about 2 kHz, which is far too coarse to tell neighbours apart.
+
+Their fix is to stop relying on the known part. Decode the whole packet, rebuild a clean copy of what an ideal transmitter would have sent, then distort that copy step by step until it matches what the radio actually heard. The distortions that make it fit are the flaws. Using the whole packet (about 370 samples), the theoretical precision becomes about 40 Hz.
 
 ## The Matcher
 
-The page turns that into a simple decision rule, described in its [method notes](https://github.com/musithang/sdrtop/blob/main/research/quartz/METHOD.md). Each device gets two numbers:
+With the features in hand, the classifier is small. Isolate the target briefly and collect 50 packets. Their mean and spread are the fingerprint. Later, take 10 packets from an unknown address, average them, and measure how far that average sits from the fingerprint, in units of the fingerprint's own spread (a Mahalanobis distance). Under a threshold, call it the target.
 
-- **Crystal offset, in ppm.** Measured on every packet and averaged, so the uncertainty shrinks as a device keeps talking.
-- **Modulation index.** How far the transmitter swings its frequency to send a bit. This depends mostly on the radio chip and its tuning, so it can separate devices the offset alone would not.
-
-Then the rule: when an old address has gone quiet and a new one from the same maker starts within half a minute, compare the two. If they sit within 2 combined sigma of each other on both measures together, draw the line.
-
-One real example from the author's 15-minute recording. An Apple address that had been rotating went quiet 6 minutes 44 seconds in. One second later a new Apple address started. Over its last minute the old address read +4.68 ppm (sigma 0.023). Over its first minute the new one read +4.64 ppm (sigma 0.027). With the modulation index included, the two were 1.37 sigma apart, inside the limit of 2, so the page linked them.
-
-Two features, a threshold, a decision. It is about the smallest classifier you could write. Which raises the obvious question: how often is it wrong?
+Two or three features, a threshold, a decision. Which raises the obvious question: how often is it wrong?
 
 ## Evaluating Without Labels
 
-Here is the problem. Nobody hands you a list of which addresses really belonged to the same phone. The whole point of address rotation is that this list does not exist. So you cannot compute accuracy the normal way.
+Here is the problem. In a coffee shop full of strangers' phones, nobody hands you a list of which packets belong to which device. The whole point of address rotation is that this list does not exist.
 
-The author's answer is the part I like most. A device that changes its address stops the old one before starting the new one. So if two changeable addresses are heard **at the same time**, they are taken to be two different transmitters. Every simultaneous pair is a free negative example: a pair the matcher should not link. Run the matching rule over all of them and count how many it would have linked anyway.
+The authors' answer is to borrow labels from the protocol itself. An address is stable for about 15 minutes before it changes. So within a short stretch, packets carrying the same address came from the same device, and packets carrying different addresses came from different ones. That is free ground truth, with one flaw: if a phone rotates its address in the middle of the recording, one device gets counted as two, and the matcher is marked wrong for correctly noticing they are the same.
 
-In the recording, 105 such pairs were heard together, and 6 of them fell within 2 sigma. That is about 6%. The write-up is careful about what that number is worth, and the care is the lesson:
+So they cleaned the labels at the cost of sample size. They kept only stretches of time, at each location, in which no new address appeared and none went quiet. Across six coffee shops, a university library and a food court, that left 162 devices.
 
-- **Small samples get a bound, not a rate.** Six hits in 105 tries puts the chance per pair below 12% at 95% confidence (the exact binomial bound is 12.0%). "About 6%" is the headline; "under 12%" is what the data supports.
-- **The labels are noisy.** A phone can advertise under two addresses at once. Some of those "two transmitters" may be one device, which means some of the six may not be errors at all. So the figure is an upper bound on chance matches, not an estimate of them.
-- **The samples are not independent.** The 105 pairs are built from 31 addresses, each appearing in several pairs. The confidence bound assumes independence it does not quite have.
+Then every device takes a turn as the target. Train on it, run the classifier over all the others, and count how many get mistaken for it. The results, and what I take from how they are reported:
 
-The repo ships the recording and the script that does the counting, and rerunning it gives the same 6 of 105. A number you can reproduce, stated with its caveats, is worth more than a cleaner number you have to take on trust.
+- **Report the distribution, not just the average.** The median device was mistaken for 0.62% of the others. 40% were never mistaken for anything. But a small fraction were confused with as many as 10%. The single overall figure (1.21%) hides that the risk is very uneven.
+- **Count both kinds of error.** The matcher missed the true device 2.5% of the time. A tracker that never cries wolf but loses its target is not much use either.
+- **Ablate.** Frequency offset alone gave a 2.42% false positive rate. I/Q offset alone gave 19.84%. Together, 1.21%. The weak feature is nearly useless by itself and still halves the error of the strong one, because it separates exactly the devices whose crystals happen to match.
 
-Notice also what the free negatives do not give you. They measure how often two different devices look alike. They say nothing about how often the same device fails to match itself across a swap. There is no free source of positives.
+A second, larger collection asked a simpler question: how many devices are one of a kind? They put a receiver by the exit of a room for two 10-hour days a week apart, and dropped any address seen for longer than three minutes, again to avoid counting one phone twice. Of 647 devices, 47.1% (305) had a fingerprint nobody else shared. Roughly half, in other words: a real risk for some devices, no use against others.
 
 ## Drift Is Distribution Shift
 
-Crystals drift as they warm. A phone heats up in a pocket, on a charger, in a hand. In the recording, long-lived devices moved by a median of about 0.06 ppm over their life, and some by 0.3 to 0.9 ppm. Meanwhile the measurement sigma for each device was about 0.01 ppm.
+Crystals drift as they warm, and phones warm up constantly. The authors ran a graphics-heavy game on a Moto G6 and watched its fingerprint move: at 10°C above baseline, the frequency offset had shifted by 7 kHz. Just putting an idle phone in a trouser pocket moved it by 2 kHz. For scale, in the 647-device analysis two devices counted as indistinguishable if they fell in the same cell, and a cell was about 1.3 kHz wide. The I/Q offset, usefully, did not follow temperature.
 
-Put those together and you get a familiar failure. The more packets you average, the more confident the measurement looks, while the thing being measured quietly moves underneath it. Compare an old address's whole-life average against its successor's, and a device can sit many sigma away from *itself*.
+Here the paper does something I respect. Their field data could not show this effect, because phones sitting in a coffee shop for an hour do not change temperature much. A clean test set that never contains the shift tells you nothing about it. So they said so, and modelled it instead: widen the range of offsets the matcher will accept to cover a given temperature change, and measure how many more strangers now fall inside. The false positive rate climbs quickly, and for a low-quality crystal at 25°C of change the frequency offset becomes useless for identification. Their summary is that temperature can severely limit tracking.
 
-The fix is windowing. Compare only the old address's last minute against the new address's first minute, where the drift has had no time to grow. On the same recording, whole-life averages found 3 address changes. The one-minute windows found 8.
-
-Anyone who has watched a model degrade because production data wandered away from the training set will recognise this. Tight error bars on stale data are not precision.
+Anyone who has watched a model degrade because production data wandered away from the training set will recognise this. A fingerprint taken on a desk is a snapshot of a moving thing.
 
 ## Base Rates: The Crowd of Lookalikes
 
-A fingerprint is only useful if it is rare. In the recording, about a dozen Apple addresses sat within 0.4 ppm of each other. Same maker, similar parts, crystals cut close together. Inside that crowd the page repeatedly flagged addresses heard at the same time as possibly sharing one crystal. As the method notes put it, that is a crowd the quartz alone does not sort out. (Elsewhere in the recording, among devices that advertise no maker at all, one new address fit two old ones equally well, and the page said so: 2 CRYSTALS MATCH.)
+A fingerprint is only useful if it is rare, and rarity depends on who else is in the room. About 76% of the 162 devices (123) were Apple products. Compared only against each other, Apple devices had a false positive rate of 1.91%. Apple devices compared against everything else: 0.15%. Same maker, similar chips, flaws drawn from a narrower range.
 
-So the matcher's error rate is not a property of the matcher. It depends on the room. A lone device with an unusual crystal stands out clearly. In a room full of similar phones, the same threshold says much less.
+So the matcher's error rate is not a property of the matcher. A phone with an unusual radio stands out anywhere. A popular phone in a room full of the same model is much harder to pick out, and as the paper notes, targets are likely to carry popular phones.
 
-## What the Study Found
+## From Benchmark to Field
 
-The research behind this is Givehchian, Bhaskar and colleagues at UC San Diego: ["Evaluating Physical-Layer BLE Location Tracking Attacks on Mobile Devices"](https://wcsng.ucsd.edu/files/sp22_paper.pdf), IEEE Symposium on Security and Privacy 2022 ([IEEE Xplore](https://ieeexplore.ieee.org/document/9833758)). Their features were the carrier frequency offset plus I/Q offset, another transmitter imperfection, rather than modulation index.
+The last step is the one most evaluations skip: run the whole thing end to end, on targets you control, somewhere new.
 
-Across two 20-hour collections they observed 647 unique devices, and 47.1% of them (305) had a unique fingerprint. Roughly half, in other words: a real risk for some devices, no use against others. They also found that temperature changes can severely limit tracking, which matches the drift above.
+They fingerprinted 17 of their own devices in an office, then two to seven days later took them to a different location and tried to pick them out, using a coffee shop recording for the false alarms. Misses averaged 3.21% and false alarms 3.5%. The two tests are not scored the same way, but both figures are higher than the ones above, which is what you would expect and exactly why it is worth measuring.
 
-Their conclusion about defences is the uncomfortable part. Because the imperfections are baked into the radio hardware, the paper says this cannot be defended against with a simple software or firmware update. The defence they propose is a change to the chipset itself: add a random, time-varying extra frequency offset so the crystal's own error is hidden.
+Then one person. A volunteer's iPhone was fingerprinted up close, and a receiver was left near their home for an hour while about 30 other devices came and went in range. The volunteer walked in and out twice. The detector's timeline matched the truth except for one false alarm, 50 seconds long, just before the volunteer actually returned.
 
-One small lesson in reading sources. The sdrtop method notes summarise the study as finding that cheap receivers blurred the fingerprint. The paper's own test points the other way: a $179 LimeSDR-Mini measured a single iPhone's offset with a standard deviation of 114 Hz, against 102 Hz for a $3,400 USRP. About as stable. (To be fair, the paper's abstract does list inexpensive radios among the challenges, and both of those radios used temperature-compensated oscillators. The author's own receiver runs unreferenced, and the method notes say its drift is not in the sigma.) It does not change the page's conclusions, and it only surfaced because the notes linked the paper. Summaries drift too. Check the source when it is one click away.
+It did not need exotic equipment either. A $179 hobbyist radio measured the same iPhone's frequency offset with a standard deviation of 114 Hz, against 102 Hz for a $3,400 lab radio.
 
-## Designing for Dual Use
+## No Patch
 
-Something that can link a phone's addresses can be misused, and the page is built by someone who has clearly thought about that. Every match is labelled as a question, and the write-up says so in as many words: "It is a question, not an identification." Addresses are masked at the source, so the page shows a maker and a number rather than an address. It stores nothing. The README asks people to watch only their own devices and says plainly that following a person without consent is unlawful in many places.
+Because the flaws are baked into the radio hardware, the paper says this cannot be defended against with a simple software or firmware update. The defence they propose is a change to the chipset: add a random, time-varying extra frequency offset so the crystal's own error is hidden. Bluetooth tolerates far larger offsets than that, so packets would still decode. A software-only idea, varying the phone's workload to vary its temperature, would cost battery life, and they say so.
 
-Those are defaults, not locks, and the author says that too. But defaults matter. A tool that presents its output as a clue, with the uncertainty attached, teaches its users to treat it as one.
+The study itself was built with the dual use in mind. Collection was passive and limited to advertising packets that devices already broadcast to anyone. Full tracking was only ever run on devices the team controlled, plus the one volunteer.
 
 ## Try the Trade-off Yourself
 
-The explorer below runs the same kind of matcher on a **simulated** room. I did not use the author's recording, which holds the fingerprints of real neighbours. Every device here is generated from a fixed seed.
+The explorer below runs a simple matcher of the same kind on a **simulated** room: two features per device, and a threshold measured in sigma. It is my own toy, not the paper's classifier or data. Every device is generated from a fixed seed.
 
-Because it is a simulation, it can show something the real page never can: which links are actually right. Drag the threshold and watch both sides of the trade move. At 2 sigma it links 12 of the 14 true address changes, 16 of the 167 pairs heard together match by chance, and one new address gets tied to the wrong phone. Tighten it to 1 sigma and most of the chance matches fall away, along with half of the true links. Loosen it and you catch every change, at the price of many more chance matches. Then switch the matcher to whole-life averages and watch drift undo most of the true links: at the same 2 sigma, it finds 3.
+Because it is a simulation, it can show something a real receiver never can: which links are actually right. Drag the threshold and watch both sides of the trade move. At 2 sigma it links 12 of the 14 true address changes, 16 of the 167 pairs heard together match by chance, and one new address gets tied to the wrong phone. Tighten it to 1 sigma and most of the chance matches fall away, along with half of the true links. Loosen it and you catch every change, at the price of many more chance matches. Then switch the matcher from fresh readings to whole-life averages and watch drift undo most of the true links: at the same 2 sigma, it finds 3.
 
-## A Clue to Weigh, Not a Name
+## A Matter of Luck
 
-Address rotation still does its job against the cheap attack, the listener who only reads addresses. What the quartz shows is that privacy at one layer does not cover the layers beneath it, and that the fix for this one lives in hardware.
+Address rotation still does its job against the cheap attack, the listener who only reads addresses. What the study shows is that privacy at one layer does not cover the layers beneath it, and that the fix for this one lives in hardware. The authors' own verdict is measured: the threat is real, but whether a particular phone can be tracked is "essentially a matter of luck".
 
-The evaluation habits are the part I'll carry around. Find the labels the world gives you for free. Report a bound when the sample is small. Say where the labels are noisy. Window your comparisons when the thing you are measuring drifts. And remember the base rate, because a match in a crowd of lookalikes means little. Done honestly, all of that turns a fingerprint into what it should be: a clue to weigh, not a name.
+The evaluation habits are the part I'll carry around. Find the labels the world gives you for free, and clean them even when it costs you sample size. Report the spread, not just the average. Ablate your features. Say plainly what your test set could not contain, and model it. Mind the base rate, because a match in a crowd of lookalikes means little. Then run it end to end somewhere new, and expect the numbers to get worse.

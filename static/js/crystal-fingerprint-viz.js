@@ -1,12 +1,12 @@
 // Crystal Fingerprint Threshold Explorer
 // A simulated room of Bluetooth LE devices, placed by crystal offset (ppm) and
-// modulation index. Some devices change address during the session. A matcher
+// a second transmitter flaw (I/Q offset, in made-up units). Some devices change address during the session. A matcher
 // links an old address to a new one when the two sit within a threshold
 // (in combined sigma) on both measures together.
 //
 // Everything here is SYNTHETIC and seeded: no real device, recording or
 // address is involved. Because the room is simulated we know which links are
-// right, which the real page never can. The viz shows both sides:
+// right, which a real receiver never can. The viz shows both sides:
 //   - how many true address changes the threshold links
 //   - how many pairs of addresses heard at the same time (which must be two
 //     transmitters, the "free negatives") fall inside the threshold by chance
@@ -17,7 +17,7 @@
   const SILENT_WINDOW = 30;   // a new address must start within 30 s of the old one stopping
   const MIN_PACKETS = 10;     // fewer packets than this is no measurement
   const PPM_NOISE = 0.18;     // per-packet offset noise, ppm
-  const INDEX_NOISE = 0.007;  // per-packet modulation index noise
+  const INDEX_NOISE = 0.007;  // per-packet noise on the second flaw
 
   function mulberry32(a) {
     return function () {
@@ -229,7 +229,7 @@
 
   const modeSet = el('fieldset', 'flex:1 1 260px;min-width:0;border:0;padding:0;margin:0;');
   modeSet.appendChild(el('legend', 'font-size:15px;font-weight:600;margin-bottom:6px;padding:0;', 'What the matcher compares'));
-  [['minute', 'The minute either side of a swap'], ['life', 'Each address over its whole life']].forEach(([value, text]) => {
+  [['minute', 'Fresh readings: the minute either side of a swap'], ['life', 'Whole-life averages of each address']].forEach(([value, text]) => {
     const row = el('label', 'display:flex;align-items:center;gap:8px;font-size:15px;line-height:1.4;padding:3px 0;cursor:pointer;');
     const radio = el('input', 'width:18px;height:18px;accent-color:#6d4bd8;flex:none;');
     radio.type = 'radio'; radio.name = 'crystal-mode'; radio.value = value;
@@ -300,9 +300,8 @@
     svg.appendChild(svgEl('text', { x: width - pad.r, y: height - 4, fill: '#c3cee0', 'font-size': 12, 'text-anchor': 'end' }, 'crystal offset, ppm'));
     for (const tick of [0.496, 0.5, 0.504]) {
       svg.appendChild(svgEl('line', { x1: pad.l, y1: Y(tick), x2: width - pad.r, y2: Y(tick), stroke: 'rgba(255,255,255,0.10)' }));
-      svg.appendChild(svgEl('text', { x: pad.l - 6, y: Y(tick) + 4, fill: '#c3cee0', 'font-size': 12, 'text-anchor': 'end' }, tick.toFixed(3)));
     }
-    svg.appendChild(svgEl('text', { x: 10, y: 18, fill: '#c3cee0', 'font-size': 12 }, 'modulation index'));
+    svg.appendChild(svgEl('text', { x: 10, y: 18, fill: '#c3cee0', 'font-size': 12 }, 'I/Q offset (simulated units)'));
 
     const layer = svgEl('g', { 'clip-path': 'url(#' + clipId + ')' });
     const pos = (id) => { const m = ROOM.addresses[id].life; return m ? [X(m.ppm), Y(m.index)] : null; };
@@ -395,7 +394,7 @@
       t.chance.length + ' of ' + t.pairTotal + ' pairs heard together match by chance, ' +
       t.wrong.length + ' wrong links, at a threshold of ' + thr + ' sigma.';
     drawScatter(roomPlot, t, -12, 6.5, [-10, -5, 0, 5], 200,
-      'Scatter plot of every simulated address by crystal offset and modulation index. ' + summary);
+      'Scatter plot of every simulated address by crystal offset and I/Q offset. ' + summary);
     drawScatter(crowdPlot, t, -3.56, -3.02, [-3.5, -3.4, -3.3, -3.2, -3.1], 250,
       'The same plot zoomed in on a crowd of same-model phones between -3.5 and -3.1 ppm. ' + summary);
     drawCurves(curvePlot);
