@@ -12,6 +12,12 @@ But an address is only what the phone *says*. The radio saying it is the same pi
 
 I build test infrastructure for a living, and what I like about this paper is less the attack than the evaluation. It is a matcher that has to be scored in the wild, where nobody can say which packets really came from which phone. Every measurement below comes from the paper. I have not pointed a radio at anything.
 
+If you'd rather watch than read, here is the three-minute version. The animation and narration are AI-generated, and every figure in it comes from the paper.
+
+<div style="position:relative;width:100%;aspect-ratio:16/9;margin:1.5rem 0;border-radius:12px;overflow:hidden;background:#0d1117;">
+  <iframe src="https://www.youtube-nocookie.com/embed/VeaE4jRCGZQ" title="Can a phone be tracked by the flaws in its radio? (video explainer)" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;border:0;" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+</div>
+
 ## A Clock That Runs a Little Fast
 
 Every Bluetooth chip keeps time with a quartz crystal, and no two crystals are cut exactly alike. Each one runs slightly fast or slightly slow. To get a feel for the scale: a watch that runs 3 parts per million fast gains about a quarter of a second a day (3 millionths of 86,400 seconds is 0.26 seconds).
