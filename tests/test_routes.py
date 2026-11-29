@@ -96,7 +96,7 @@ def test_study_tool_share_tags(client, monkeypatch, slug):
     monkeypatch.setattr(site, 'SITE_URL', origin)
     path = f'/study/{slug}'
     tool = site.STUDY_TOOLS[slug]
-    title = escape(f"{tool['title']} Study Tool — Matt McCarthy")
+    title = escape(f"{tool['title']} Study Tool \u2014 Matt McCarthy")
     description = escape(f"{tool['description']} Answers are checked locally in your browser.")
     image = f'{origin}/static/images/profile.jpg'
 
