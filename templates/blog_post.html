@@ -173,6 +173,15 @@
         </div>
         <script src="{{ url_for('static', filename='js/astar-heuristic-viz.js') }}"></script>
         {% endif %}
+
+        {% if post.slug == 'bluetooth-crystal-fingerprints' %}
+        <div class="mt-12 p-6 bg-gray-50 rounded-xl border border-gray-200">
+            <h3 class="text-2xl font-bold mb-4 gradient-text">Interactive: Tune the Matcher on a Simulated Room</h3>
+            <p class="text-gray-600 mb-6">Drag the threshold. A looser one links more of the true address changes, and it also lets more pairs of different devices match by chance. Then switch what the matcher compares, to see what drift does to whole-life averages. The room is simulated: it is not the study's data.</p>
+            <div id="crystal-fingerprint-viz"></div>
+        </div>
+        <script src="{{ url_for('static', filename='js/crystal-fingerprint-viz.js') }}"></script>
+        {% endif %}
     </div>
 </article>
 
