@@ -10,6 +10,7 @@ import requests
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import unquote
 
 # Cache for chess games (5 minute TTL)
 _games_cache = {'data': None, 'timestamp': 0}
@@ -415,6 +416,10 @@ def format_time_control(time_control_str):
     except (ValueError, IndexError):
         return time_control_str
 
+def _chess_game_sort_key(game):
+    # UTC dates and times are zero-padded so they sort chronologically.
+    return game.get('date', ''), game.get('utc_time', '')
+
 def fetch_chess_com_games(username='mtmccarthy14', max_games=10):
     """Fetch recent games from Chess.com"""
     try:
@@ -443,68 +448,60 @@ def fetch_chess_com_games(username='mtmccarthy14', max_games=10):
             except Exception:
                 continue
         
-        # Sort by date and return most recent
-        all_games.sort(key=lambda x: x.get('date', ''), reverse=True)
+        all_games.sort(key=_chess_game_sort_key, reverse=True)
         return all_games[:max_games]
     except Exception as e:
         print(f"Error fetching Chess.com games: {e}")
         return []
 
 def parse_pgn_games(pgn_text):
-    """Parse PGN text to extract game information"""
+    """Parse game metadata from a Chess.com PGN archive."""
     games = []
-    # Split by double newlines to separate games
-    game_blocks = pgn_text.split('\n\n\n')
-    
+    game_blocks = pgn_text.replace('\r\n', '\n').split('\n\n\n')
+
     for block in game_blocks:
-        if not block.strip():
+        tags = {}
+        for line in block.splitlines():
+            match = re.fullmatch(r'\[(\w+) "(.*)"\]', line.strip())
+            if match:
+                key, value = match.groups()
+                tags[key] = value
+
+        if 'White' not in tags or 'Black' not in tags:
             continue
-            
-        current_game = {}
-        lines = block.split('\n')
-        
-        for line in lines:
-            line = line.strip()
-            if line.startswith('[') and ']' in line:
-                # Parse tag
-                try:
-                    tag = line[1:line.index(']')]
-                    if ' "' in tag:
-                        key, value = tag.split(' "', 1)
-                        key = key.strip()
-                        value = value.rstrip('"')
-                        
-                        if key == 'White':
-                            current_game['white'] = value
-                        elif key == 'Black':
-                            current_game['black'] = value
-                        elif key == 'Result':
-                            current_game['result'] = value
-                        elif key == 'Date':
-                            # Format: YYYY.MM.DD
-                            current_game['date'] = value.replace('.', '.')
-                        elif key == 'TimeControl':
-                            current_game['time_control'] = format_time_control(value)
-                        elif key == 'ECO':
-                            current_game['eco'] = value
-                        elif key == 'Opening':
-                            current_game['opening'] = value
-                        elif key == 'Site' and 'chess.com' in value.lower():
-                            # Extract game ID for URL
-                            if '/live/' in value:
-                                game_id = value.split('/live/')[-1].split('?')[0]
-                                current_game['url'] = f"https://www.chess.com/game/live/{game_id}"
-                except Exception:
-                    continue
-        
-        # Store game if we have the required info
-        if 'white' in current_game and 'black' in current_game:
-            current_game['platform'] = 'Chess.com'
-            if 'url' not in current_game:
-                # Try to construct URL from game data if available
-                pass
-            games.append(current_game)
-    
+
+        utc_date = tags.get('UTCDate', '')
+        utc_time = tags.get('UTCTime', '')
+        has_utc_date = re.fullmatch(r'\d{4}\.\d{2}\.\d{2}', utc_date)
+        game = {
+            'platform': 'Chess.com',
+            'white': tags['White'],
+            'black': tags['Black'],
+            'result': tags.get('Result', ''),
+            'date': utc_date if has_utc_date else tags.get('Date', ''),
+            'time_control': format_time_control(tags.get('TimeControl')),
+            'eco': tags.get('ECO', ''),
+            'opening': tags.get('Opening', 'Unknown'),
+        }
+        if has_utc_date and re.fullmatch(r'\d{2}:\d{2}:\d{2}', utc_time):
+            game['utc_time'] = f'{utc_time}.000'
+
+        link = tags.get('Link', '')
+        if re.fullmatch(r'https://(?:www\.)?chess\.com/game/(?:live|daily)/[0-9]+(?:[?#]\S*)?', link):
+            game['url'] = link
+        else:
+            legacy = re.fullmatch(r'https?://(?:www\.)?chess\.com/(?:game/)?live/([0-9]+)(?:[?#]\S*)?',
+                                  tags.get('Site', ''))
+            if legacy:
+                game['url'] = f'https://www.chess.com/game/live/{legacy[1]}'
+
+        opening = re.fullmatch(r'https://(?:www\.)?chess\.com/openings/([^/?#\s]+)/?(?:[?#]\S*)?',
+                               tags.get('ECOUrl', ''))
+        if opening:
+            game['opening'] = unquote(opening[1]).replace('-', ' ')
+
+        games.append(game)
+
     return games
 
 def fetch_lichess_games(username='midnightconquer', max_games=10):
@@ -519,7 +516,8 @@ def fetch_lichess_games(username='midnightconquer', max_games=10):
         params = {
             'max': max_games,
             'rated': 'true',
-            'perfType': 'blitz,rapid,classical'
+            'perfType': 'blitz,rapid,classical',
+            'opening': 'true',
         }
         
         response = requests.get(url, headers=headers, params=params, timeout=CHESS_API_TIMEOUT)
@@ -532,12 +530,15 @@ def fetch_lichess_games(username='midnightconquer', max_games=10):
             if line:
                 try:
                     game_data = json.loads(line)
+                    created_at = game_data.get('createdAt')
+                    started = datetime.fromtimestamp(created_at / 1000, tz=timezone.utc) if created_at else None
                     game = {
                         'platform': 'Lichess',
                         'white': game_data.get('players', {}).get('white', {}).get('user', {}).get('name', 'Unknown'),
                         'black': game_data.get('players', {}).get('black', {}).get('user', {}).get('name', 'Unknown'),
                         'result': get_lichess_result(game_data),
-                        'date': datetime.fromtimestamp(game_data.get('createdAt', 0) / 1000).strftime('%Y.%m.%d') if game_data.get('createdAt') else '',
+                        'date': started.strftime('%Y.%m.%d') if started else '',
+                        'utc_time': started.time().isoformat(timespec='milliseconds') if started else '',
                         'time_control': format_time_control(f"{game_data.get('clock', {}).get('initial', 0)}+{game_data.get('clock', {}).get('increment', 0)}") if game_data.get('clock') else 'Unknown',
                         'opening': game_data.get('opening', {}).get('name', 'Unknown') if game_data.get('opening') else 'Unknown',
                         'url': f"https://lichess.org/{game_data.get('id', '')}"
@@ -706,8 +707,7 @@ def fetch_recent_games(max_games=10):
             print(f"Error fetching chess games: {e}")
     executor.shutdown(wait=False, cancel_futures=True)
 
-    # Combine and sort by date
-    all_games.sort(key=lambda x: x.get('date', ''), reverse=True)
+    all_games.sort(key=_chess_game_sort_key, reverse=True)
     return all_games[:max_games]
 
 @app.route('/chess')
