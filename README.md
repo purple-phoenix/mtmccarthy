@@ -60,7 +60,7 @@ A modern, professional personal website built with Flask featuring a blog, proje
 Install the dev dependencies, then run pytest:
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -r requirements.txt -r requirements-dev.txt
 pytest -m "not e2e"   # fast unit/integration tests (no network needed)
 ```
 
