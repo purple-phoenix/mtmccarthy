@@ -26,6 +26,10 @@
   }
 
   function edgeKey(u, v) { return u + '->' + v; }
+  function roomUnit(exam) { return exam + 'r'; }
+  function proctorUnit(exam) { return exam + 'p'; }
+
+  const MAX_PER_PROCTOR = 5;
 
   // ── Generic Edmonds-Karp engine ─────────────────────────────────────────────
   function cloneGraph(g) {
@@ -73,49 +77,57 @@
   }
 
   // ── Build network for exam scheduling ───────────────────────────────────────
-  function buildNetwork(nExams, nRooms, nProctors, maxPerProctor) {
-    maxPerProctor = maxPerProctor || 5;
+  function buildNetwork(nExams, nRooms, nProctors) {
     const S = 'S', T = 'T';
     const exams = []; for (let i = 1; i <= nExams; i++) exams.push('E' + i);
     const rooms = []; for (let i = 1; i <= nRooms; i++) rooms.push('R' + i);
     const proctors = []; for (let i = 1; i <= nProctors; i++) proctors.push('P' + i);
-    const allNodes = [S, ...exams, ...rooms, ...proctors, T];
+    const roomUnits = exams.map(roomUnit);
+    const proctorUnits = exams.map(proctorUnit);
+    const allNodes = [S, ...roomUnits, ...proctorUnits, ...rooms, ...proctors, T];
 
     const graph = {};
     for (const u of allNodes) { graph[u] = {}; for (const v of allNodes) graph[u][v] = 0; }
 
     const edgeDefs = []; // [from, to, cap]
-    for (const e of exams) { graph[S][e] = 2; edgeDefs.push([S, e, 2]); }
-    for (const e of exams) for (const r of rooms) { graph[e][r] = 1; edgeDefs.push([e, r, 1]); }
-    for (const e of exams) for (const p of proctors) { graph[e][p] = 1; edgeDefs.push([e, p, 1]); }
+    for (const unit of [...roomUnits, ...proctorUnits]) {
+      graph[S][unit] = 1;
+      edgeDefs.push([S, unit, 1]);
+    }
+    for (const unit of roomUnits) for (const r of rooms) { graph[unit][r] = 1; edgeDefs.push([unit, r, 1]); }
+    for (const unit of proctorUnits) for (const p of proctors) { graph[unit][p] = 1; edgeDefs.push([unit, p, 1]); }
     for (const r of rooms) { graph[r][T] = 1; edgeDefs.push([r, T, 1]); }
-    for (const p of proctors) { graph[p][T] = maxPerProctor; edgeDefs.push([p, T, maxPerProctor]); }
+    for (const p of proctors) { graph[p][T] = MAX_PER_PROCTOR; edgeDefs.push([p, T, MAX_PER_PROCTOR]); }
 
-    return { graph, edgeDefs, allNodes, exams, rooms, proctors, S, T, target: 2 * nExams, maxPerProctor };
+    return { graph, edgeDefs, allNodes, exams, roomUnits, proctorUnits, rooms, proctors, S, T, target: 2 * nExams };
   }
 
   // ── Layout positions for the layered graph ──────────────────────────────────
-  function layoutNodes(exams, rooms, proctors, vbW, vbH) {
+  function layoutNodes(net, vbW) {
     const pos = {};
     const pad = 40;
-    const layerX = [pad, vbW * 0.28, vbW * 0.62, vbW - pad]; // S, exams, rooms+proctors, T
+    const roomRows = Math.max(net.roomUnits.length, net.rooms.length);
+    const proctorRows = Math.max(net.proctorUnits.length, net.proctors.length);
+    const rows = roomRows + proctorRows;
+    const gap = 44;
+    const vbH = Math.max(280, gap * (rows - 1) + 2 * pad);
+    const layerX = [pad, vbW * 0.28, vbW * 0.62, vbW - pad]; // S, exam units, resources, T
 
     pos['S'] = { x: layerX[0], y: vbH / 2 };
     pos['T'] = { x: layerX[3], y: vbH / 2 };
 
-    const spreadY = (items, col) => {
-      const n = items.length;
-      const gap = Math.min(52, (vbH - 2 * pad) / Math.max(n - 1, 1));
-      const startY = vbH / 2 - ((n - 1) * gap) / 2;
+    const topY = vbH / 2 - ((rows - 1) * gap) / 2;
+    const spreadY = (items, col, firstRow, laneRows) => {
+      const startY = topY + (firstRow + (laneRows - items.length) / 2) * gap;
       items.forEach((id, i) => { pos[id] = { x: layerX[col], y: startY + i * gap }; });
     };
 
-    spreadY(exams, 1);
-    // Rooms on top, proctors on bottom in layer 3
-    const combined = [...rooms, ...proctors];
-    spreadY(combined, 2);
+    spreadY(net.roomUnits, 1, 0, roomRows);
+    spreadY(net.rooms, 2, 0, roomRows);
+    spreadY(net.proctorUnits, 1, roomRows, proctorRows);
+    spreadY(net.proctors, 2, roomRows, proctorRows);
 
-    return pos;
+    return { pos, vbH };
   }
 
   function nodeColor(id, rooms, proctors) {
@@ -136,12 +148,11 @@
     m.appendChild(poly); defs.appendChild(m);
   }
 
-  function renderGraph(container, net, residual, original, totalFlow, pathInfo, isDone, opts) {
-    opts = opts || {};
-    const vbW = opts.vbW || 700, vbH = opts.vbH || 380;
-    const R = opts.nodeRadius || 18;
+  function renderGraph(net, residual, original, pathInfo, isDone) {
+    const vbW = 700;
+    const R = 18;
 
-    const pos = layoutNodes(net.exams, net.rooms, net.proctors, vbW, vbH);
+    const { pos, vbH } = layoutNodes(net, vbW);
     const pathSet = new Set();
     if (pathInfo) {
       for (let i = 0; i < pathInfo.path.length - 1; i++)
@@ -239,17 +250,24 @@
     const assignments = [];
     for (const e of net.exams) {
       let room = null, proctor = null;
+      const roomNode = roomUnit(e), proctorNode = proctorUnit(e);
       for (const r of net.rooms) {
-        const f = (original[e]?.[r] || 0) - (residual[e]?.[r] || 0);
+        const f = original[roomNode][r] - residual[roomNode][r];
         if (f > 0) { room = r; break; }
       }
       for (const p of net.proctors) {
-        const f = (original[e]?.[p] || 0) - (residual[e]?.[p] || 0);
+        const f = original[proctorNode][p] - residual[proctorNode][p];
         if (f > 0) { proctor = p; break; }
       }
       assignments.push({ exam: e, room, proctor });
     }
     return assignments;
+  }
+
+  function assignmentList(assignments) {
+    const rows = assignments.map(({ exam, room, proctor }) =>
+      `<div style="margin:2px 0;">📋 <strong>${exam}</strong> → 🏫 ${room || 'No room'}, 👤 ${proctor || 'No proctor'}</div>`);
+    return `<div style="margin-top:8px;font-weight:normal;font-size:13px;text-align:left;display:inline-block;">${rows.join('')}</div>`;
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -278,7 +296,7 @@
       panel.style.cssText = 'background:#f8f7ff;border-radius:12px;padding:20px;font-family:sans-serif;';
 
       // SVG
-      panel.appendChild(renderGraph(container, net, residual, original, totalFlow, pendingPath, isDone));
+      panel.appendChild(renderGraph(net, residual, original, pendingPath, isDone));
 
       // Counter + progress bar
       const counter = document.createElement('div');
@@ -300,20 +318,14 @@
 
       if (isDone) {
         const assignments = extractAssignments(net, residual, original);
-        const allAssigned = assignments.every(a => a.room && a.proctor);
-        if (allAssigned) {
+        if (totalFlow === net.target) {
           msg.style.cssText += 'background:#dcfce7;border:1px solid #86efac;color:#15803d;font-weight:600;';
-          let html = `✅ All ${net.exams.length} exams scheduled! Flow = ${totalFlow}`;
-          html += '<div style="margin-top:8px;font-weight:normal;font-size:13px;text-align:left;display:inline-block;">';
-          for (const a of assignments) {
-            html += `<div style="margin:2px 0;">📋 <strong>${a.exam}</strong> → 🏫 ${a.room}, 👤 ${a.proctor}</div>`;
-          }
-          html += '</div>';
-          msg.innerHTML = html;
+          msg.innerHTML = `✅ All ${net.exams.length} exams scheduled! Flow = ${totalFlow}`;
         } else {
           msg.style.cssText += 'background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;font-weight:600;';
-          msg.innerHTML = `❌ Infeasible — only ${totalFlow} of ${net.target} flow achieved. Not all exams can be assigned.`;
+          msg.innerHTML = `❌ Infeasible. Only ${totalFlow} of ${net.target} resource assignments made.`;
         }
+        msg.innerHTML += '<br>' + assignmentList(assignments);
       } else if (pendingPath && stepPhase === 'push') {
         msg.style.cssText += 'background:#fff7ed;border:1px solid #fdba74;color:#92400e;';
         const pathStr = pendingPath.path.join(' → ');
@@ -392,7 +404,7 @@
       legend.style.cssText = 'display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:8px;font-size:11px;color:#6b7280;';
       const items = [
         [COLORS.source.stroke, '● Source'],
-        [COLORS.exam.stroke, '● Exam'],
+        [COLORS.exam.stroke, '● Exam needs (r: room, p: proctor)'],
         [COLORS.room.stroke, '● Room'],
         [COLORS.proctor.stroke, '● Proctor'],
         [COLORS.sink.stroke, '● Sink'],
@@ -419,7 +431,7 @@
     if (!container) return;
 
     let nExams = 4, nRooms = 4, nProctors = 2;
-    let result = null; // { net, residual, original, totalFlow, isDone }
+    let result = null;
 
     function solve() {
       const net = buildNetwork(nExams, nRooms, nProctors);
@@ -480,7 +492,7 @@
       const capCheck = document.createElement('div');
       capCheck.style.cssText = 'text-align:center;margin-bottom:12px;font-size:13px;color:#6b7280;';
       const roomCap = nRooms;
-      const proctorCap = nProctors * 5;
+      const proctorCap = nProctors * MAX_PER_PROCTOR;
       const examBottleneck = Math.min(roomCap, proctorCap);
       capCheck.innerHTML = `Room capacity: <strong>${roomCap}</strong> exams &nbsp;|&nbsp; Proctor capacity: <strong>${proctorCap}</strong> exams &nbsp;|&nbsp; Need: <strong>${nExams}</strong> exams`;
       if (nExams > examBottleneck) {
@@ -490,49 +502,41 @@
 
       // Result
       if (result) {
-        // Graph (dynamic sizing)
-        const totalNodes = result.net.allNodes.length;
-        const vbH = Math.max(280, 50 * Math.max(nExams, nRooms + nProctors) + 40);
-        panel.appendChild(renderGraph(container, result.net, result.residual, result.original, result.totalFlow, null, true, { vbH }));
+        panel.appendChild(renderGraph(result.net, result.residual, result.original, null, true));
 
         // Result message
         const msg = document.createElement('div');
         msg.style.cssText = 'max-width:560px;margin:12px auto;padding:12px 16px;border-radius:8px;font-size:14px;text-align:center;';
 
+        const assignments = extractAssignments(result.net, result.residual, result.original);
         if (result.feasible) {
           msg.style.cssText += 'background:#dcfce7;border:1px solid #86efac;color:#15803d;';
-          const assignments = extractAssignments(result.net, result.residual, result.original);
           let html = `<strong>✅ Feasible!</strong> Max flow = ${result.totalFlow} = 2 × ${nExams}`;
-          html += '<div style="margin-top:8px;font-size:13px;text-align:left;display:inline-block;">';
+          html += '<br>' + assignmentList(assignments);
 
           // Group by proctor for summary
           const proctorMap = {};
-          for (const a of assignments) {
-            html += `<div style="margin:2px 0;">📋 <strong>${a.exam}</strong> → 🏫 ${a.room}, 👤 ${a.proctor}</div>`;
-            if (a.proctor) {
-              if (!proctorMap[a.proctor]) proctorMap[a.proctor] = 0;
-              proctorMap[a.proctor]++;
-            }
+          for (const { proctor } of assignments) {
+            proctorMap[proctor] = (proctorMap[proctor] || 0) + 1;
           }
-          html += '</div>';
           html += '<div style="margin-top:8px;font-size:12px;color:#166534;">';
           for (const [p, count] of Object.entries(proctorMap)) {
-            html += `${p}: ${count}/5 exams &nbsp; `;
+            html += `${p}: ${count}/${MAX_PER_PROCTOR} exams &nbsp; `;
           }
           html += '</div>';
           msg.innerHTML = html;
         } else {
           msg.style.cssText += 'background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;';
-          const assigned = Math.floor(result.totalFlow / 2);
+          const assigned = assignments.filter(a => a.room && a.proctor).length;
           let bottleneckMsg = '';
-          if (nRooms < nExams && nProctors * 5 >= nExams) {
+          if (roomCap < nExams && proctorCap >= nExams) {
             bottleneckMsg = `Bottleneck: <strong>rooms</strong> (${nRooms} rooms for ${nExams} exams)`;
-          } else if (nProctors * 5 < nExams && nRooms >= nExams) {
-            bottleneckMsg = `Bottleneck: <strong>proctors</strong> (${nProctors} proctors × 5 = ${nProctors * 5} capacity for ${nExams} exams)`;
+          } else if (proctorCap < nExams && roomCap >= nExams) {
+            bottleneckMsg = `Bottleneck: <strong>proctors</strong> (${nProctors} proctors × ${MAX_PER_PROCTOR} = ${proctorCap} capacity for ${nExams} exams)`;
           } else {
             bottleneckMsg = `Bottleneck: <strong>both rooms and proctors</strong>`;
           }
-          msg.innerHTML = `<strong>❌ Infeasible</strong> — Flow = ${result.totalFlow} / ${result.net.target}. Only ${assigned} of ${nExams} exams fully assigned.<br><span style="font-size:13px;">${bottleneckMsg}</span>`;
+          msg.innerHTML = `<strong>❌ Infeasible</strong>. Flow = ${result.totalFlow} / ${result.net.target}. Only ${assigned} of ${nExams} exams fully assigned in this result.<br><span style="font-size:13px;">${bottleneckMsg}</span><br>` + assignmentList(assignments);
         }
         panel.appendChild(msg);
       } else {
