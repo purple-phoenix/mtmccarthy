@@ -7,6 +7,7 @@ fetch deadline, and the 5-minute result cache (including empty results).
 import json
 import threading
 import time
+from datetime import datetime, timezone
 
 import pytest
 import requests
@@ -25,24 +26,33 @@ class FakeResponse:
 
 
 SAMPLE_PGN = '''[Event "Live Chess"]
-[Site "https://www.chess.com/game/live/123456789"]
-[Date "2024.03.10"]
+[Site "Chess.com"]
+[Date "2024.03.11"]
 [White "mtmccarthy14"]
 [Black "opponent1"]
 [Result "1-0"]
 [TimeControl "900+10"]
 [ECO "B01"]
+[ECOUrl "https://www.chess.com/openings/Scandinavian-Defense"]
+[UTCDate "2024.03.12"]
+[UTCTime "00:05:00"]
+[Link "https://www.chess.com/game/live/123456789"]
 
 1. e4 d5 2. exd5 1-0
 
 
 [Event "Live Chess"]
-[Site "https://www.chess.com/game/live/987654321"]
-[Date "2024.03.12"]
+[Site "Chess.com"]
+[Date "2024.03.11"]
 [White "opponent2"]
 [Black "mtmccarthy14"]
 [Result "0-1"]
 [TimeControl "300+0"]
+[ECO "A45"]
+[ECOUrl "https://www.chess.com/openings/Indian-Game"]
+[UTCDate "2024.03.12"]
+[UTCTime "00:20:00"]
+[Link "https://www.chess.com/game/live/987654321"]
 
 1. d4 Nf6 0-1
 '''
@@ -50,16 +60,16 @@ SAMPLE_PGN = '''[Event "Live Chess"]
 SAMPLE_LICHESS_NDJSON = '\n'.join([
     json.dumps({
         'id': 'abcd1234',
-        'createdAt': 1710000000000,
+        'createdAt': int(datetime(2024, 3, 12, 0, 30, tzinfo=timezone.utc).timestamp() * 1000),
         'winner': 'white',
         'players': {'white': {'user': {'name': 'midnightconquer'}},
                     'black': {'user': {'name': 'rival'}}},
         'clock': {'initial': 600, 'increment': 5},
-        'opening': {'name': 'Italian Game'},
+        'opening': {'eco': 'C50', 'name': 'Italian Game', 'ply': 5},
     }),
     json.dumps({
         'id': 'efgh5678',
-        'createdAt': 1710100000000,
+        'createdAt': int(datetime(2024, 3, 12, 0, 10, tzinfo=timezone.utc).timestamp() * 1000),
         'players': {'white': {'user': {'name': 'rival2'}},
                     'black': {'user': {'name': 'midnightconquer'}}},
     }),
@@ -67,8 +77,8 @@ SAMPLE_LICHESS_NDJSON = '\n'.join([
 
 
 @pytest.fixture
-def chess_com_api(monkeypatch):
-    """Mock requests.get with a working Chess.com API; records calls."""
+def chess_apis(monkeypatch):
+    """Mock both chess APIs and record the requests."""
     calls = []
 
     def fake_get(url, **kwargs):
@@ -82,13 +92,15 @@ def chess_com_api(monkeypatch):
             return FakeResponse(text=SAMPLE_PGN)
         if url.endswith('/2024/02/pgn'):
             return FakeResponse(text='')
+        if url == 'https://lichess.org/api/games/user/midnightconquer':
+            return FakeResponse(text=SAMPLE_LICHESS_NDJSON)
         raise AssertionError(f'unexpected URL {url}')
 
     monkeypatch.setattr(site.requests, 'get', fake_get)
     return calls
 
 
-def test_chess_com_success_parses_games(chess_com_api):
+def test_chess_com_success_parses_games(chess_apis):
     games = site.fetch_chess_com_games()
 
     assert games, 'expected parsed games'
@@ -98,15 +110,18 @@ def test_chess_com_success_parses_games(chess_com_api):
     assert newest['result'] == '0-1'
     assert newest['time_control'] == '5+0'
     assert newest['platform'] == 'Chess.com'
-    assert games[1]['url'] == 'https://www.chess.com/game/live/123456789'
     assert games[1]['time_control'] == '15+10'
 
 
-def test_chess_com_requests_use_configured_timeout(chess_com_api):
+def test_chess_com_sorts_by_utc_time_before_truncating(chess_apis):
+    assert [game['white'] for game in site.fetch_chess_com_games(max_games=1)] == ['opponent2']
+
+
+def test_chess_com_requests_use_configured_timeout(chess_apis):
     site.fetch_chess_com_games()
 
-    assert chess_com_api, 'expected at least one HTTP call'
-    for _url, kwargs in chess_com_api:
+    assert chess_apis, 'expected at least one HTTP call'
+    for _url, kwargs in chess_apis:
         assert kwargs.get('timeout') == site.CHESS_API_TIMEOUT
 
 
@@ -124,14 +139,7 @@ def test_chess_com_non_200_returns_empty(monkeypatch):
     assert site.fetch_chess_com_games() == []
 
 
-def test_lichess_success_parses_games(monkeypatch):
-    calls = []
-
-    def fake_get(url, **kwargs):
-        calls.append((url, kwargs))
-        return FakeResponse(text=SAMPLE_LICHESS_NDJSON)
-
-    monkeypatch.setattr(site.requests, 'get', fake_get)
+def test_lichess_success_parses_games(chess_apis):
     games = site.fetch_lichess_games()
 
     assert len(games) == 2
@@ -140,9 +148,41 @@ def test_lichess_success_parses_games(monkeypatch):
     assert games[0]['result'] == '1-0'
     assert games[0]['time_control'] == '10+5'
     assert games[0]['url'] == 'https://lichess.org/abcd1234'
+    assert games[0]['opening'] == 'Italian Game'
     assert games[1]['result'] == '1/2-1/2'
     assert games[1]['opening'] == 'Unknown'
-    assert calls[0][1].get('timeout') == site.CHESS_API_TIMEOUT
+    assert chess_apis[0][1].get('timeout') == site.CHESS_API_TIMEOUT
+
+
+def test_lichess_requests_opening_names(chess_apis):
+    site.fetch_lichess_games()
+
+    assert chess_apis[0][1]['params']['opening'] == 'true'
+
+
+@pytest.mark.skipif(not hasattr(time, 'tzset'), reason='requires time.tzset')
+def test_lichess_formats_dates_in_utc(chess_apis, monkeypatch):
+    try:
+        with monkeypatch.context() as local:
+            local.setenv('TZ', 'EST5')
+            time.tzset()
+            assert site.fetch_lichess_games()[0]['date'] == '2024.03.12'
+    finally:
+        time.tzset()
+
+
+def test_recent_games_interleaves_platforms_by_utc_time(chess_apis):
+    assert [game['white'] for game in site.fetch_recent_games()] == [
+        'midnightconquer', 'opponent2', 'rival2', 'mtmccarthy14',
+    ]
+
+
+def test_chess_page_renders_chess_com_game_link_and_opening(client, chess_apis):
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    assert b'href="https://www.chess.com/game/live/123456789"' in response.data
+    assert b'Scandinavian Defense' in response.data
 
 
 def test_lichess_connection_error_returns_empty(monkeypatch):
@@ -236,8 +276,44 @@ def test_parse_pgn_games_extracts_tags():
     assert len(games) == 2
     assert games[0]['white'] == 'mtmccarthy14'
     assert games[0]['eco'] == 'B01'
-    assert games[0]['date'] == '2024.03.10'
+
+
+def test_parse_pgn_games_reads_chess_com_link():
+    games = site.parse_pgn_games(SAMPLE_PGN)
+
     assert games[0]['url'] == 'https://www.chess.com/game/live/123456789'
+
+
+def test_parse_pgn_games_reads_chess_com_opening_slug():
+    games = site.parse_pgn_games(SAMPLE_PGN)
+
+    assert games[0]['opening'] == 'Scandinavian Defense'
+
+
+def test_parse_pgn_games_uses_utc_date():
+    assert site.parse_pgn_games(SAMPLE_PGN)[0]['date'] == '2024.03.12'
+
+
+def test_parse_pgn_games_falls_back_to_legacy_tags():
+    pgn = '''[White "player1"]
+[Black "player2"]
+[Date "2024.03.11"]
+[UTCDate "????.??.??"]
+[UTCTime "??:??:??"]
+[Site "https://www.chess.com/game/live/123456789?ref=archive"]
+[Opening "Scandinavian Defense"]'''
+
+    game, = site.parse_pgn_games(pgn)
+
+    assert game['date'] == '2024.03.11'
+    assert game['opening'] == 'Scandinavian Defense'
+    assert game['url'] == 'https://www.chess.com/game/live/123456789'
+
+
+def test_parse_pgn_games_rejects_offsite_game_links():
+    pgn = SAMPLE_PGN.replace('https://www.chess.com/game/live/', 'https://www.chess.com.example/game/live/')
+
+    assert all('url' not in game for game in site.parse_pgn_games(pgn))
 
 
 def test_get_lichess_result():
