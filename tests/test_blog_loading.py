@@ -1,6 +1,8 @@
 """Blog post loading, front-matter parsing, and the mtime-based cache."""
 import os
 
+import pytest
+
 import app as site
 
 
@@ -24,6 +26,21 @@ def test_parses_front_matter_and_markdown(make_post):
     assert post['image_url'] == '/static/images/profile.jpg'
     assert (post['date'].year, post['date'].month, post['date'].day) == (2024, 5, 1)
     assert '<strong>bold</strong>' in post['body']
+
+
+@pytest.mark.parametrize(('value', 'expected'), [
+    (r'"A Bloom filter answers \"have I seen this before?\"."',
+     'A Bloom filter answers "have I seen this before?".'),
+    (r'"Paths: C:\\temp\\notes"', r'Paths: C:\temp\notes'),
+    ("'Here''s the question: why?'", "Here's the question: why?"),
+    (r'"The last word is \"yes\""', 'The last word is "yes"'),
+    ("""'"yes"'""", '"yes"'),
+    ('An unquoted value ending in a "quote"', 'An unquoted value ending in a "quote"'),
+])
+def test_parses_front_matter_quotes(make_post, value, expected):
+    make_post('quoted-post', extra_front_matter=(f'subtitle: {value}',))
+
+    assert site.load_blog_posts()[0]['subtitle'] == expected
 
 
 def test_posts_sorted_newest_first(make_post):
