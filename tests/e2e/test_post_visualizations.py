@@ -1,0 +1,137 @@
+"""Exercise the interactive diagrams through their published blog routes."""
+import re
+from collections import Counter
+
+import pytest
+from playwright.sync_api import expect
+
+from test_smoke import offline_page  # noqa: F401  (fixture re-export)
+
+pytestmark = pytest.mark.e2e
+
+ASSIGNMENT = re.compile(r'E(\d+) → 🏫 (R\d+|No room), 👤 (P\d+|No proctor)')
+
+
+def open_post(page, app_server, slug):
+    response = page.goto(f'{app_server}/blog/{slug}', wait_until='load')
+    assert response.status == 200
+
+
+def test_max_flow_run_all(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'max-flow-ford-fulkerson')
+    viz = page.locator('#max-flow-viz')
+
+    viz.get_by_role('button', name='Run All').click()
+
+    expect(viz.get_by_text('Current Total Flow: 16 / Max Flow: 16')).to_be_visible()
+    assert errors == []
+
+
+def test_min_cut_equals_max_flow(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'min-cut-max-flow-theorem')
+    viz = page.locator('#min-cut-viz')
+
+    viz.get_by_role('button', name='Run Max Flow').click()
+    viz.get_by_role('button', name='Find Min Cut').click()
+
+    expect(viz.get_by_text('Total Flow: 16 / Max Flow: 16')).to_be_visible()
+    expect(viz.get_by_text('16 = Max Flow ✓')).to_be_visible()
+    assert errors == []
+
+
+def test_bloom_filter_finds_true_and_false_positives(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'bloom-filters-probabilistic-membership')
+    viz = page.locator('#bloom-filter-viz')
+
+    viz.get_by_role('button', name='Seed example words').click()
+    for word in ('cat', 'dog', 'bird', 'fish', 'mouse', 'horse', 'sheep'):
+        viz.get_by_role('textbox', name='Item to insert or query').fill(word)
+        viz.get_by_role('button', name='Query').click()
+        expect(viz.get_by_text(f'“{word}” is possibly in the set.')).to_be_visible()
+        expect(viz.get_by_text('this is a true positive.')).to_be_visible()
+
+    viz.get_by_role('button', name='Find a false positive').click()
+    expect(viz.get_by_text('⚠️ False positive.', exact=True)).to_be_visible()
+    expect(viz.get_by_text('but it was never inserted.', exact=False)).to_be_visible()
+    assert errors == []
+
+
+def test_astar_compares_heuristic_expansions(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'v-star-perfect-astar-heuristic')
+    viz = page.locator('#astar-heuristic-viz')
+
+    viz.get_by_role('button', name='h = V* (perfect)', exact=True).click()
+    expect(viz.get_by_text('h = V* (perfect) 17 expanded', exact=True)).to_be_visible()
+
+    viz.get_by_role('button', name='h = Manhattan', exact=True).click()
+    expect(viz.get_by_text('h = Manhattan 44 expanded', exact=True)).to_be_visible()
+    assert errors == []
+
+
+def test_exam_scheduling_stepper_assigns_all_four_exams(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'max-flow-exam-scheduling')
+    viz = page.locator('#exam-scheduling-viz')
+
+    step = viz.get_by_role('button', name='▶ Step', exact=True)
+    for _ in range(8):
+        step.click()  # Find a path.
+        step.click()  # Push one unit of flow.
+
+    expect(step).to_be_disabled()
+    expect(viz.get_by_text('Flow: 8 / Target: 8')).to_be_visible()
+    expect(viz.get_by_text('All 4 exams scheduled!', exact=False)).to_be_visible()
+    rows = ASSIGNMENT.findall(viz.inner_text())
+    assert [exam for exam, _, _ in rows] == ['1', '2', '3', '4']
+    assert {room for _, room, _ in rows} == {'R1', 'R2', 'R3', 'R4'}
+    assert all(proctor in ('P1', 'P2') for _, _, proctor in rows)
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    ('exams', 'rooms', 'proctors'),
+    [(4, 4, 2), (5, 5, 1), (8, 8, 4), (4, 3, 2), (6, 6, 1), (8, 2, 1)],
+)
+def test_exam_scheduling_builder_reports_actual_assignments(
+        offline_page, app_server, exams, rooms, proctors):
+    page, errors = offline_page
+    open_post(page, app_server, 'max-flow-exam-scheduling')
+    viz = page.locator('#exam-scheduling-builder')
+
+    for slider, value in zip(viz.get_by_role('slider').all(), (exams, rooms, proctors), strict=True):
+        slider.fill(str(value))
+    viz.get_by_role('button', name='Build & Solve').click()
+
+    feasible = viz.get_by_text('✅ Feasible!', exact=True)
+    room_count = min(exams, rooms)
+    proctor_count = min(exams, proctors * 5)
+    if room_count == proctor_count == exams:
+        expect(feasible).to_be_visible()
+        expect(viz.get_by_text(f'Max flow = {2 * exams} = 2 × {exams}', exact=False)).to_be_visible()
+    else:
+        expect(feasible).to_have_count(0)
+        expect(viz.get_by_text('❌ Infeasible', exact=True)).to_be_visible()
+        expect(viz.get_by_text(
+            f'Flow = {room_count + proctor_count} / {2 * exams}', exact=False,
+        )).to_be_visible()
+
+    rows = ASSIGNMENT.findall(viz.inner_text())
+    assert [int(exam) for exam, _, _ in rows] == list(range(1, exams + 1))
+    used_rooms = [room for _, room, _ in rows if room != 'No room']
+    proctor_loads = Counter(proctor for _, _, proctor in rows if proctor != 'No proctor')
+    assert len(used_rooms) == len(set(used_rooms)) == room_count
+    assert all(1 <= int(room[1:]) <= rooms for room in used_rooms)
+    assert sum(proctor_loads.values()) == proctor_count
+    assert all(1 <= int(proctor[1:]) <= proctors and load <= 5
+               for proctor, load in proctor_loads.items())
+    if room_count < exams or proctor_count < exams:
+        complete = sum(room != 'No room' and proctor != 'No proctor'
+                       for _, room, proctor in rows)
+        expect(viz.get_by_text(
+            f'Only {complete} of {exams} exams fully assigned', exact=False,
+        )).to_be_visible()
+    assert errors == []
