@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 import app as site
 
 
@@ -88,3 +90,60 @@ def test_series_sources_do_not_contain_private_publication_details():
     )
     for token in forbidden:
         assert token not in text
+
+
+@pytest.mark.parametrize(('slug', 'expected', 'superseded'), [
+    (
+        'building-astroai-for-trust-not-ai-slop',
+        (
+            'If a reading is available, generate it from the computed chart.',
+            'Save the structured chart along with any reading.',
+        ),
+        'Store the resulting placements and aspects as structured data.',
+    ),
+    (
+        'building-astroai-for-trust-not-ai-slop',
+        (
+            'compatibility links still worked for anyone who had the link',
+            'A compatibility link includes both names and the full reading',
+            'owner-controlled public links',
+        ),
+        'charts and related material are private by default',
+    ),
+    (
+        'review-system-that-proves-what-shipped',
+        ('Blog metadata and canonical-link checks came later.',),
+        'metadata and canonical links are present',
+    ),
+    (
+        'building-a-private-social-content-studio',
+        ('manually entered campaigns and topics',),
+        'begins with a research record',
+    ),
+    (
+        'building-a-private-social-content-studio',
+        (
+            'reviewed captions and images separately',
+            'Notes on rejected images did not reach the image prompt until August 2.',
+        ),
+        'approve, revise, or reject the complete post as a unit',
+    ),
+    (
+        'building-a-private-social-content-studio',
+        (
+            'a canary plan with a human go-ahead',
+            'could retry a send that may have failed',
+            'If a send might have gone through, the scheduler now holds it for review.',
+        ),
+        'failure stops the path instead of triggering a burst of retries',
+    ),
+], ids=['chart-save-order', 'link-privacy', 'ci-timeline', 'research-entry-points',
+        'review-history', 'canary-approval'])
+def test_astroai_posts_render_corrected_claims(client, slug, expected, superseded):
+    response = client.get(f'/blog/{slug}')
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    for phrase in expected:
+        assert phrase in html
+    assert superseded not in html

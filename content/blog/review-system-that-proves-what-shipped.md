@@ -55,14 +55,13 @@ I would rather publish a smaller, precise claim than a sweeping claim nobody can
 Automated checks are the floor of the system, not the whole system. They are excellent for things that should remain true on every change:
 
 - routes return the expected status;
-- metadata and canonical links are present;
 - privacy-sensitive strings do not leak into public output;
 - core calculations remain deterministic for known fixtures;
 - navigation targets exist;
 - critical controls have accessible names; and
 - the browser does not emit unexpected runtime errors.
 
-Continuous integration runs those checks away from my development machine. That catches hidden dependencies, missing assets, stale generated files, and tests that only pass because of local state.
+When this post first went up, AstroAI's continuous integration checked routes, preview revision identity, privacy boundaries, known chart fixtures, and selected browser behavior. Blog metadata and canonical-link checks came later. Running checks away from my development machine catches hidden dependencies, missing assets, stale generated files, and tests that only pass because of local state.
 
 Browser checks then cover the rendered contract. I look at both a desktop viewport and a narrow viewport, use the keyboard for the primary path, and inspect page titles, headings, link destinations, and overflow. Those checks are intentionally boring. Boring checks are the ones I can repeat.
 

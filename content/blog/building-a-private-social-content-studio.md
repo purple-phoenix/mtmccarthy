@@ -2,7 +2,7 @@
 title: "Building a Private Social Content Studio"
 date: "2026-07-30"
 category: "AstroAI"
-excerpt: "I built a private research-to-caption-to-image workflow around human approval, a controlled canary, and an ongoing blind model comparison—not autonomous bulk publishing."
+excerpt: "I built a private research-to-caption-to-image workflow around human approval, a canary plan with a human go-ahead, and an ongoing blind model comparison."
 read_time: "8"
 ---
 
@@ -16,12 +16,12 @@ I built the workflow around approvals instead.
 
 The studio moves a content idea through distinct stages:
 
-1. **Research:** collect the source material and identify claims that need support.
+1. **Research:** start with a sourced sky event or enter a topic manually.
 2. **Brief:** define the audience, intended takeaway, channel, and risk level.
 3. **Caption:** draft the hook, body, call to action, and any required context.
 4. **Image:** generate or select a visual against the same approved brief.
-5. **Review:** approve, revise, or reject the complete post as a unit.
-6. **Canary:** allow a small, controlled publication only after explicit approval.
+5. **Review:** check the caption and image. The first version reviewed them separately.
+6. **Canary:** get a separate go-ahead before trying a limited send.
 7. **Learn:** bring observed results back into the next brief without treating noise as a rule.
 
 Separating the stages makes failures easier to locate. If a caption is inaccurate, changing the image model will not help. If every visual looks generic, generating more captions will not help. If a post is on-brand but nobody understands the first sentence, the problem is the hook.
@@ -30,36 +30,31 @@ The studio preserves those distinctions instead of hiding everything behind a �
 
 ## Research Before Caption
 
-Astrology content has a predictable failure mode: a confident date, transit, or placement appears in a polished graphic and gets repeated because it looks authoritative. The studio therefore begins with a research record, not an empty caption box.
+Astrology content has a predictable failure mode: a confident date, transit, or placement appears in a polished graphic and gets repeated because it looks authoritative.
 
-The brief identifies which statements are stable background, which are time-sensitive, and which are interpretive. Time-sensitive claims get checked close to publication. Interpretive language is labeled and softened appropriately. Product claims are checked against what a visitor can actually use now.
+For a post that starts with a suggested sky event, the studio pairs the ephemeris event with a research citation before drafting the caption. The studio also takes manually entered campaigns and topics. I can check sources for those drafts during review.
 
 This does not eliminate judgment. It gives judgment a place to happen before copy and image generation amplify an error.
 
-## Approve the Post, Not Just Its Parts
+## From Separate Reviews to Post Approval
 
 A good caption beside the wrong image is still a bad post. So is a beautiful image containing a date that conflicts with the caption.
 
-The final approval surface presents the caption, image, source notes, and target channel together. I can approve the package, send it back with a specific note, or reject it. The important keyboard actions are available without requiring a mouse, because a review loop only works if it is fast enough to use consistently.
+The first version of the studio reviewed captions and images separately. The important keyboard actions were available without requiring a mouse, because a review loop only works if it is fast enough to use consistently.
 
-Specific feedback becomes structured input for later drafts. “Too generic” is weak. “The visual implies a guaranteed outcome,” “the date needs rechecking,” or “the opening assumes the reader already knows what a transit is” gives the next attempt a concrete constraint.
+Caption feedback carried over to later drafts. Notes on rejected images did not reach the image prompt until August 2. Now the studio can review multi-image posts together. Final scheduling approval is a separate decision for an exact post, account, and time.
 
-This is the same principle behind my earlier [visual-brand feedback loop](/blog/ai-brand-image-feedback-loop), expanded to the complete content package.
+Using editorial feedback to improve the next draft was also the idea behind my earlier [visual-brand feedback loop](/blog/ai-brand-image-feedback-loop).
 
-## The Canary Is a Circuit Breaker
+## A Separate Go-Ahead for a Canary
 
-The publishing path is deliberately narrow. An approved draft can enter a controlled canary, where the scope is limited and the result is observable before anything broader is considered.
+I required a separate go-ahead before trying a canary, a small test send. At the time the code recorded outcomes by platform and could retry a send that may have failed.
 
-The canary is not a loophole for unattended posting. It is a circuit breaker:
-
-- only explicitly approved content is eligible;
-- the destination and timing remain constrained;
-- failure stops the path instead of triggering a burst of retries; and
-- the result is recorded for human review.
+After this post first appeared, the scheduler gained explicit approval for the exact caption, media, destination, and time. If a send might have gone through, the scheduler now holds it for review.
 
 That design protects against both technical failure and bad judgment. A perfectly functioning publisher can still distribute the wrong message very efficiently.
 
-I am not describing this system as autonomous bulk publishing because it is not, and I do not want it to become that by accident. Research, claims, final creative, and publication remain subject to human review.
+Human review remains part of research, claims, final creative, and publication.
 
 ## A Blind Image-Model Comparison Is Still Running
 
