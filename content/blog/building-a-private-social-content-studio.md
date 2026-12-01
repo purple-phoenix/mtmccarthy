@@ -2,7 +2,7 @@
 title: "Building a Private Social Content Studio"
 date: "2026-07-30"
 category: "AstroAI"
-excerpt: "I built a private research-to-caption-to-image workflow around human approval, a canary plan with a human go-ahead, and an ongoing blind model comparison."
+excerpt: "I built a private research-to-caption-to-image workflow around human approval, a canary plan with a human go-ahead, and an ongoing blind model comparison, not autonomous bulk publishing."
 read_time: "8"
 ---
 
@@ -34,6 +34,8 @@ Astrology content has a predictable failure mode: a confident date, transit, or 
 
 For a post that starts with a suggested sky event, the studio pairs the ephemeris event with a research citation before drafting the caption. The studio also takes manually entered campaigns and topics. I can check sources for those drafts during review.
 
+The brief identifies which statements are stable background, which are time-sensitive, and which are interpretive. Time-sensitive claims get checked close to publication. Interpretive language is labeled and softened appropriately. Product claims are checked against what a visitor can actually use now.
+
 This does not eliminate judgment. It gives judgment a place to happen before copy and image generation amplify an error.
 
 ## From Separate Reviews to Post Approval
@@ -42,7 +44,7 @@ A good caption beside the wrong image is still a bad post. So is a beautiful ima
 
 The first version of the studio reviewed captions and images separately. The important keyboard actions were available without requiring a mouse, because a review loop only works if it is fast enough to use consistently.
 
-Caption feedback carried over to later drafts. Notes on rejected images did not reach the image prompt until August 2. Now the studio can review multi-image posts together. Final scheduling approval is a separate decision for an exact post, account, and time.
+Caption feedback carried over to later drafts. Notes on rejected images did not reach the image prompt until August 2. “Too generic” is weak. “The visual implies a guaranteed outcome,” “the date needs rechecking,” or “the opening assumes the reader already knows what a transit is” gives the next attempt a concrete constraint. Now the studio can review multi-image posts together. Final scheduling approval is a separate decision for an exact post, account, and time.
 
 Using editorial feedback to improve the next draft was also the idea behind my earlier [visual-brand feedback loop](/blog/ai-brand-image-feedback-loop).
 
@@ -54,7 +56,7 @@ After this post first appeared, the scheduler gained explicit approval for the e
 
 That design protects against both technical failure and bad judgment. A perfectly functioning publisher can still distribute the wrong message very efficiently.
 
-Human review remains part of research, claims, final creative, and publication.
+I am not describing this system as autonomous bulk publishing because it is not, and I do not want it to become that by accident. Human review remains part of research, claims, final creative, and publication.
 
 ## A Blind Image-Model Comparison Is Still Running
 

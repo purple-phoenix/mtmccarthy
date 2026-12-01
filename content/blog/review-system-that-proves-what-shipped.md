@@ -61,7 +61,7 @@ Automated checks are the floor of the system, not the whole system. They are exc
 - critical controls have accessible names; and
 - the browser does not emit unexpected runtime errors.
 
-When this post first went up, AstroAI's continuous integration checked routes, preview revision identity, privacy boundaries, known chart fixtures, and selected browser behavior. Blog metadata and canonical-link checks came later. Running checks away from my development machine catches hidden dependencies, missing assets, stale generated files, and tests that only pass because of local state.
+When this post first went up, AstroAI's continuous integration checked routes, preview revision identity, privacy boundaries, known chart fixtures, and selected browser behavior. Page metadata and canonical-link checks came later. Running checks away from my development machine catches hidden dependencies, missing assets, stale generated files, and tests that only pass because of local state.
 
 Browser checks then cover the rendered contract. I look at both a desktop viewport and a narrow viewport, use the keyboard for the primary path, and inspect page titles, headings, link destinations, and overflow. Those checks are intentionally boring. Boring checks are the ones I can repeat.
 

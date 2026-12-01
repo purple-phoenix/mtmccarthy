@@ -51,7 +51,7 @@ Birth data is unusually identifying. A precise date, time, and place can feel in
 
 The current experience puts consent and explanation at the point where the data is requested. It links the plain-language promise alongside the full privacy policy and terms. The promise states what the product does not do, names the categories of services involved, and explains what each service receives.
 
-When I first published this, chart links already required an opt-in, but compatibility links still worked for anyone who had the link. Today the product stores new chart wheels in the database. The owner has to turn on public chart and compatibility links and can turn them off again. The share prompt explains what the link exposes. A compatibility link includes both names and the full reading, and only the owner needs to approve it.
+When this post went live on 1 August, chart links already required an opt-in, but compatibility links still worked for anyone who had the link. Today the product stores new chart wheels in the database. The owner has to turn on public chart and compatibility links and can turn them off again. The share prompt explains what the link exposes. A compatibility link includes both names and the full reading, and only the owner needs to approve it.
 
 The product gives users other controls over their data:
 

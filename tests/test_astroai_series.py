@@ -104,6 +104,7 @@ def test_series_sources_do_not_contain_private_publication_details():
     (
         'building-astroai-for-trust-not-ai-slop',
         (
+            'When this post went live on 1 August,',
             'compatibility links still worked for anyone who had the link',
             'A compatibility link includes both names and the full reading',
             'owner-controlled public links',
@@ -112,7 +113,7 @@ def test_series_sources_do_not_contain_private_publication_details():
     ),
     (
         'review-system-that-proves-what-shipped',
-        ('Blog metadata and canonical-link checks came later.',),
+        ('Page metadata and canonical-link checks came later.',),
         'metadata and canonical links are present',
     ),
     (
@@ -132,6 +133,7 @@ def test_series_sources_do_not_contain_private_publication_details():
         'building-a-private-social-content-studio',
         (
             'a canary plan with a human go-ahead',
+            'model comparison, not autonomous bulk publishing.',
             'could retry a send that may have failed',
             'If a send might have gone through, the scheduler now holds it for review.',
         ),
