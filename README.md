@@ -132,6 +132,7 @@ Your blog content here in markdown...
 ```
 
 CI checks all five required fields. Use a valid calendar date in `YYYY-MM-DD` format.
+A post with a missing or invalid date is hidden on the live site and logged as a warning. A valid future date passes validation and the post still appears.
 Posts are ordered newest first. Posts with the same date are ordered by slug
 from A to Z, using the filename without `.md` as the slug.
 

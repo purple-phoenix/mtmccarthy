@@ -69,6 +69,10 @@ BLOG_SERIES = {
 # edits show up without a restart. Values are (mtime, post_dict_or_None).
 _post_cache = {}
 
+class BlogPostDateError(ValueError):
+    """Raised when a post has a missing or invalid publication date."""
+
+
 def _parse_blog_post(file_path):
     """Parse a single markdown blog post, or return None if it has no front matter."""
     with open(file_path, 'r', encoding='utf-8') as f:
@@ -96,13 +100,15 @@ def _parse_blog_post(file_path):
                     value = value[1:-1].replace("''", "'")
             metadata[key.strip()] = value
 
-    date = metadata.get('date', '')
+    date = metadata.get('date')
+    shown_date = '(missing)' if date is None else repr(date)
+    date_error = f'{file_path}: date must be a valid YYYY-MM-DD date, got {shown_date}'
+    if date is None or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', date):
+        raise BlogPostDateError(date_error)
     try:
-        if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', date):
-            raise ValueError('Expected YYYY-MM-DD')
         metadata['date'] = datetime.strptime(date, '%Y-%m-%d')
     except ValueError as exc:
-        raise ValueError(f'{file_path}: date must be a valid YYYY-MM-DD date') from exc
+        raise BlogPostDateError(date_error) from exc
 
     metadata['slug'] = os.path.splitext(os.path.basename(file_path))[0]
     # Configure markdown with extensions
@@ -203,6 +209,9 @@ def load_blog_posts():
         if cached is None or cached[0] != mtime:
             try:
                 cached = (mtime, _parse_blog_post(file_path))
+            except BlogPostDateError as exc:
+                app.logger.warning('Skipping blog post with invalid date: %s', exc)
+                cached = (mtime, None)
             except OSError:
                 continue  # file removed between stat and open
             _post_cache[file_path] = cached
