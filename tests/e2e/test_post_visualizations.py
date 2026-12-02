@@ -72,6 +72,57 @@ def test_astar_compares_heuristic_expansions(offline_page, app_server):
     assert errors == []
 
 
+def test_crystal_fingerprint_threshold_and_reading_window(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'bluetooth-crystal-fingerprints')
+    viz = page.locator('#crystal-fingerprint-viz')
+    slider = viz.get_by_role('slider', name=re.compile('Match threshold'))
+    fresh = viz.get_by_role('radio', name=re.compile('Fresh readings'))
+    whole_life = viz.get_by_role('radio', name=re.compile('Whole-life averages'))
+    status = viz.get_by_role('status')
+    wrong_links = status.locator(':scope > div').filter(
+        has_text=re.compile('links? to the wrong device'),
+    )
+    room = viz.get_by_role('img', name=re.compile('^Scatter plot of every simulated address'))
+    crowd = viz.get_by_role('img', name=re.compile('^The same plot zoomed in'))
+    rates = viz.get_by_role('img', name=re.compile('^Line chart:'))
+
+    def expect_counts(linked, matching_pairs, wrong):
+        expect(status.get_by_text(f'{linked} of 14', exact=True)).to_be_visible()
+        expect(status.get_by_text(f'{matching_pairs} of 167', exact=True)).to_be_visible()
+        expect(wrong_links.get_by_text(str(wrong), exact=True)).to_be_visible()
+
+    expect(fresh).to_be_checked()
+    expect(slider).to_have_attribute('aria-valuetext', '2.0 sigma')
+    expect_counts(12, 16, 1)
+    expect(room).to_be_visible()
+    expect(crowd).to_be_visible()
+    expect(rates).to_be_visible()
+
+    slider.fill('1')
+    expect_counts(6, 7, 0)
+    slider.fill('4')
+    expect_counts(14, 44, 1)
+
+    slider.fill('2')
+    whole_life.check()
+    expect(slider).to_have_attribute('aria-valuetext', '2.0 sigma')
+    expect_counts(3, 6, 0)
+    for scatter in (room, crowd):
+        expect(scatter).to_have_accessible_name(re.compile(
+            r'3 of 14 true address changes linked, 6 of 167 pairs heard together fall '
+            r'within the threshold, 0 wrong links, at a threshold of 2\.0 sigma\.'
+        ))
+
+    fresh.check()
+    expect_counts(12, 16, 1)
+    expect(status.get_by_text(
+        '2 matching pairs are from the same phone (mislabelled negatives)', exact=True,
+    )).to_be_visible()
+    expect(rates.get_by_text('matching pairs', exact=True)).to_be_visible()
+    assert errors == []
+
+
 def test_exam_scheduling_stepper_assigns_all_four_exams(offline_page, app_server):
     page, errors = offline_page
     open_post(page, app_server, 'max-flow-exam-scheduling')
