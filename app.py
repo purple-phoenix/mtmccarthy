@@ -96,6 +96,14 @@ def _parse_blog_post(file_path):
                     value = value[1:-1].replace("''", "'")
             metadata[key.strip()] = value
 
+    date = metadata.get('date', '')
+    try:
+        if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', date):
+            raise ValueError('Expected YYYY-MM-DD')
+        metadata['date'] = datetime.strptime(date, '%Y-%m-%d')
+    except ValueError as exc:
+        raise ValueError(f'{file_path}: date must be a valid YYYY-MM-DD date') from exc
+
     metadata['slug'] = os.path.splitext(os.path.basename(file_path))[0]
     # Configure markdown with extensions
     md = markdown.Markdown(extensions=[
@@ -112,7 +120,6 @@ def _parse_blog_post(file_path):
         }
     })
     metadata['body'] = md.convert(body)
-    metadata['date'] = datetime.strptime(metadata.get('date', '2024-01-01'), '%Y-%m-%d')
     return metadata
 
 # Canonical production origin (see content/projects.json entry for this site).
@@ -202,8 +209,9 @@ def load_blog_posts():
         if cached[1] is not None:
             posts.append(cached[1])
 
-    # Sort by date, newest first
-    posts.sort(key=lambda x: x['date'], reverse=True)
+    # Stable sorting preserves ascending slugs among posts with the same date.
+    posts.sort(key=lambda post: post['slug'])
+    posts.sort(key=lambda post: post['date'], reverse=True)
     return posts
 
 @app.template_filter('category_slug')

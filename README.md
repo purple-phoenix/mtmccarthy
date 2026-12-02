@@ -86,8 +86,10 @@ pushes to `main`.
 ├── requirements-dev.txt   # Test dependencies (pytest, Playwright)
 ├── pytest.ini             # Pytest configuration (e2e marker)
 ├── README.md             # This file
-├── package.json          # Dev-only Tailwind CLI toolchain (not used in deploys)
-├── tailwind.config.js    # Tailwind content globs (purge config)
+├── DEPLOYMENT.md          # Deployment and preview runbook
+├── AGENTS.md / CLAUDE.md  # Contributor guidance for coding agents
+├── package.json / package-lock.json # Tailwind CLI tooling
+├── tailwind.config.js    # Tailwind content globs
 ├── .github/
 │   └── workflows/
 │       └── ci.yml       # CI: unit + Playwright smoke tests
@@ -95,29 +97,17 @@ pushes to `main`.
 │   └── css/
 │       └── tailwind.css # Tailwind source + site-wide custom CSS
 ├── content/
-│   ├── blog/            # Blog post markdown files
+│   ├── blog/            # Published Markdown posts
 │   ├── projects.json    # Projects data
 │   └── travel.json      # Trips for the /travel map (photos under static/images/travel/)
-├── templates/           # Jinja2 HTML templates
-│   ├── base.html        # Base template
-│   ├── index.html       # Homepage
-│   ├── about.html       # About page
-│   ├── blog.html        # Blog listing
-│   ├── blog_category.html # Blog category listing (/blog/category/<slug>)
-│   ├── _blog_post_card.html    # Shared post card partial
-│   ├── _blog_category_nav.html # Shared category pill bar partial
-│   ├── blog_post.html   # Individual blog post
-│   ├── study.html       # Interactive study tools index (/study)
-│   ├── study_tool.html  # Self-contained tool pages (/study/<slug>)
-│   ├── projects.html    # Projects showcase
-│   ├── travel.html      # Travel map + photo galleries (/travel)
-│   ├── resume.html      # Interactive resume
-│   ├── sitemap.xml      # Sitemap template (served at /sitemap.xml)
-│   └── feed.xml         # RSS feed template (served at /feed.xml)
-├── static/              # Static files (CSS, JS, images)
-│   ├── css/             # main.css — built Tailwind stylesheet (committed)
+├── scripts/             # Travel import tools and offline place data
+├── templates/           # Jinja2 pages, shared partials, sitemap.xml, and feed.xml
+├── static/
+│   ├── audio/           # Interview recordings
+│   ├── css/             # Committed Tailwind build (main.css)
 │   ├── images/          # Blog hero images and other assets
-│   └── js/
+│   ├── js/             # Browser scripts and interactive visualizations
+│   └── vendor/          # Vendored libraries
 └── tests/               # Pytest suite (tests/e2e/ = browser smoke tests)
 ```
 
@@ -138,6 +128,10 @@ read_time: "5"
 
 Your blog content here in markdown...
 ```
+
+All five fields are required. Use a valid calendar date in `YYYY-MM-DD` format.
+Posts are ordered newest first. Posts with the same date are ordered by slug
+from A to Z, using the filename without `.md` as the slug.
 
 The `category` gives the post a filterable category page at `/blog/category/<slug>` (the slug is derived automatically from the name, e.g. `AI & Machine Learning` → `ai-machine-learning`) — categories come entirely from post front matter, so there is no separate list to maintain.
 

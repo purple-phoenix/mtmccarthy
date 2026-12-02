@@ -1,5 +1,6 @@
 """Blog post loading, front-matter parsing, and the mtime-based cache."""
 import os
+from pathlib import Path
 
 import pytest
 
@@ -51,6 +52,48 @@ def test_posts_sorted_newest_first(make_post):
     slugs = [p['slug'] for p in site.load_blog_posts()]
 
     assert slugs == ['newest', 'middle', 'older']
+
+
+def test_posts_with_tied_dates_sort_by_slug(make_post, monkeypatch):
+    paths = [
+        str(make_post('zebra', date='2024-05-01')),
+        str(make_post('older', date='2023-12-31')),
+        str(make_post('apple', date='2024-05-01')),
+        str(make_post('newer', date='2024-05-02')),
+    ]
+    monkeypatch.setattr(site.glob, 'glob', lambda pattern: paths)
+    first_order = [post['slug'] for post in site.load_blog_posts()]
+
+    paths.reverse()
+    reversed_order = [post['slug'] for post in site.load_blog_posts()]
+
+    assert first_order == reversed_order == ['newer', 'apple', 'zebra', 'older']
+
+
+@pytest.mark.parametrize('date_line', [
+    '',
+    'date: ""\n',
+    'date: "2024-5-1"\n',
+    'date: "2024-02-30"\n',
+], ids=['missing', 'blank', 'unpadded', 'impossible'])
+def test_invalid_post_date_names_the_file(blog_dir, date_line):
+    path = blog_dir / 'invalid-date.md'
+    path.write_text(f'---\ntitle: "Invalid Date"\n{date_line}---\n\nPost body.\n',
+                    encoding='utf-8')
+
+    with pytest.raises(ValueError, match=r'invalid-date\.md: date .*YYYY-MM-DD'):
+        site.load_blog_posts()
+
+
+def test_all_blog_files_have_required_front_matter():
+    paths = sorted(Path(site.BLOG_DIR).glob('*.md'))
+    assert paths, 'No Markdown files found in the blog directory'
+    for path in paths:
+        post = site._parse_blog_post(path)
+        assert post is not None, f'{path}: missing front matter'
+        missing = [field for field in ('title', 'category', 'excerpt', 'read_time')
+                   if not post.get(field, '').strip()]
+        assert not missing, f'{path}: missing {", ".join(missing)}'
 
 
 def test_file_without_front_matter_is_skipped(blog_dir, make_post):
