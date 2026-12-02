@@ -88,8 +88,9 @@ pushes to `main`.
 ├── README.md             # This file
 ├── DEPLOYMENT.md          # Deployment and preview runbook
 ├── AGENTS.md / CLAUDE.md  # Contributor guidance for coding agents
-├── package.json / package-lock.json # Tailwind CLI tooling
-├── tailwind.config.js    # Tailwind content globs
+├── package.json           # Tailwind CLI tooling
+├── package-lock.json      # Locked tooling dependencies
+├── tailwind.config.js     # Tailwind content globs
 ├── .github/
 │   └── workflows/
 │       └── ci.yml       # CI: unit + Playwright smoke tests
@@ -98,6 +99,7 @@ pushes to `main`.
 │       └── tailwind.css # Tailwind source + site-wide custom CSS
 ├── content/
 │   ├── blog/            # Published Markdown posts
+│   ├── drafts/          # Unpublished posts excluded from the site
 │   ├── projects.json    # Projects data
 │   └── travel.json      # Trips for the /travel map (photos under static/images/travel/)
 ├── scripts/             # Travel import tools and offline place data
@@ -106,7 +108,7 @@ pushes to `main`.
 │   ├── audio/           # Interview recordings
 │   ├── css/             # Committed Tailwind build (main.css)
 │   ├── images/          # Blog hero images and other assets
-│   ├── js/             # Browser scripts and interactive visualizations
+│   ├── js/              # Browser scripts and interactive visualizations
 │   └── vendor/          # Vendored libraries
 └── tests/               # Pytest suite (tests/e2e/ = browser smoke tests)
 ```
@@ -129,7 +131,7 @@ read_time: "5"
 Your blog content here in markdown...
 ```
 
-All five fields are required. Use a valid calendar date in `YYYY-MM-DD` format.
+CI checks all five required fields. Use a valid calendar date in `YYYY-MM-DD` format.
 Posts are ordered newest first. Posts with the same date are ordered by slug
 from A to Z, using the filename without `.md` as the slug.
 
