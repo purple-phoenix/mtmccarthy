@@ -18,7 +18,7 @@ A **cut** (S, T) in a flow network is a partition of the vertices into two sets 
 capacity(S, T) = sum of c(u, v) for all u in S, v in T
 ```
 
-Notice that only edges going *from* S *to* T count — edges going the other direction are ignored. This is intentional: removing the forward edges severs all s-to-t paths (since every such path must cross from S to T at some point), while backward edges never carry flow toward t.
+Notice that only edges going *from* S *to* T count — edges going the other direction are ignored. This is intentional: every s–t path crosses from S to T at least once, so removing the forward edges severs all s-to-t paths. An original T→S edge can carry flow, but that flow subtracts from the net flow across the cut, so it never adds to what the cut has to carry.
 
 The minimum cut is the partition that minimizes this capacity. In a physical network it represents the bottleneck: the set of edges that, if removed, would halt all flow at minimum cost.
 
@@ -42,7 +42,7 @@ After running any max flow algorithm to completion, the residual graph encodes e
 2. Let S = the set of nodes reachable from s in this BFS.
 3. Let T = all other nodes (including t, since if t were reachable, we'd have found another augmenting path).
 
-The cut (S, T) is a minimum cut. Every original edge from S to T must be fully saturated (otherwise there would be residual capacity and the endpoint would be in S). Every original edge from T to S has no flow (otherwise the backward edge would have positive residual capacity, connecting T back into S via the reverse direction).
+The cut (S, T) is a minimum cut. Every original edge from S to T must be fully saturated (otherwise there would be residual capacity and the endpoint would be in S). Every original edge from T to S has no flow: positive flow on an original T→S edge would create a reverse residual edge S→T and make its endpoint reachable.
 
 The capacity of this cut equals the net flow across it, which equals the flow value. And since the flow value ≤ any cut capacity, this cut must be minimum.
 
@@ -195,7 +195,7 @@ A→C and B→D are a "waist" of the network — a bottleneck that all flow must
 
 The min cut has a rich set of applications beyond the max flow ones we discussed before.
 
-**Network reliability**: Given a communication network where edges fail with certain probabilities, the minimum cut identifies the most vulnerable set of links — the ones whose simultaneous failure isolates part of the network. Hardening those edges gives the most reliability improvement per unit of cost.
+**Network reliability**: In a communication network, a minimum cut identifies a low-capacity disconnecting set — links whose simultaneous failure isolates part of the network. Assess network reliability and hardening choices with the failure probabilities, overlapping failure scenarios and intervention costs.
 
 **Image segmentation**: Graph-cut segmentation (used in algorithms like GrabCut) models the problem as a min cut. Pixels become nodes; edge weights encode how similar adjacent pixels are and how likely each pixel is to belong to foreground or background. The min cut separates foreground from background with minimum "cost" — maximum consistency with both smoothness and color priors. This application drove enormous interest in fast max flow algorithms in the 2000s.
 
@@ -211,15 +211,15 @@ The naive approach — run a max flow for every possible pair of source and sink
 
 The key insight is that in each phase, Stoer-Wagner identifies the best s-t cut for one particular pair (s, t) determined by the algorithm itself, then merges s and t into a single node and repeats. After V−1 phases you've found the global minimum cut. It's one of those algorithms that feels like it shouldn't work until you see the invariant.
 
-Stoer-Wagner only applies to undirected graphs. For directed graphs, global min cut is harder — you're back to O(V) max flow computations in general.
+Stoer-Wagner only applies to undirected graphs. For a simple directed reduction, check cuts in both directions from a fixed root: O(V) max flow computations. Specialized directed algorithms can use fewer max-flow calls.
 
 ## The Elegance of Duality
 
 What I find most striking about the max-flow min-cut theorem is that it's a statement about two completely different-looking objects — flows and cuts — being numerically identical in every network.
 
-This is an instance of **LP duality**. The max flow problem can be written as a linear program, and its dual LP turns out to be exactly the min cut problem. Strong duality of linear programming tells you their optimal values always match. The theorem isn't just a combinatorial curiosity; it's a special case of one of the deepest results in optimization.
+This is an instance of **LP duality**. The max flow problem can be written as a linear program. The max-flow LP dual is a fractional cut relaxation with a cut attaining its optimum. Strong duality of linear programming tells you their optimal values always match. The theorem isn't just a combinatorial curiosity; it's a special case of one of the deepest results in optimization.
 
-The algorithmic consequence is just as striking. Running Edmonds-Karp doesn't just solve max flow — it simultaneously solves min cut, for free, in the residual graph it leaves behind. Two hard-looking problems collapse into one.
+The algorithmic consequence is just as striking. Running Edmonds-Karp doesn't just solve max flow — it leaves behind a residual graph from which one residual traversal and a scan of original edges recover a minimum cut, with no second max-flow solve. Two hard-looking problems collapse into one.
 
 The residual graph after a max flow is a certificate of optimality. The unreachability of t from s proves there's no augmenting path (max flow is optimal). The partition of nodes by reachability gives the min cut (proving the flow value can't be exceeded by any flow). Both proofs come out of the same BFS.
 

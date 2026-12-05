@@ -19,7 +19,7 @@ A valid flow assigns a value f(u, v) to each edge satisfying two constraints:
 1. **Capacity constraint**: 0 ≤ f(u, v) ≤ c(u, v) for every edge
 2. **Flow conservation**: for every node except s and t, the total flow in equals the total flow out
 
-The value of the flow is the total amount leaving the source (equivalently, arriving at the sink). We want to maximize this value.
+The value of the flow is the net outflow from s (flow out of s minus flow into s), which equals the net inflow at t. We want to maximize this value.
 
 ## The Residual Graph
 
@@ -30,14 +30,13 @@ The key insight that makes max flow algorithms work is the **residual graph**. A
 
 The backward edge is the subtle part. It's not a real pipe — it's an accounting trick that lets the algorithm correct earlier decisions. If you greedily routed flow through a suboptimal path, the algorithm can use a backward edge to reroute it.
 
-Formally, the residual capacity is:
+Formally, the residual capacity from u to v combines both, with missing arcs counted as zero capacity and zero flow:
 
 ```
-r(u, v) = c(u, v) − f(u, v)   (for original edges)
-r(v, u) = f(u, v)              (for reverse edges)
+r(u, v) = c(u, v) − f(u, v) + f(v, u)
 ```
 
-An **augmenting path** is any path from s to t in the residual graph where every edge has positive residual capacity. Finding and saturating augmenting paths is the core loop of every max flow algorithm.
+An **augmenting path** is any path from s to t in the residual graph where every edge has positive residual capacity. Augmenting paths drive Ford-Fulkerson-style algorithms. (Other families, such as push-relabel, work differently.)
 
 ## Ford-Fulkerson and Why DFS Falls Short
 
@@ -52,7 +51,7 @@ while augmenting path P from s to t exists in residual graph:
 
 The maximum flow equals the total flow pushed. This is provably correct — we'll touch on *why* in the companion article on the Min-Cut theorem.
 
-The problem is the word "any." If you use DFS to find augmenting paths, you might get unlucky. Consider a network with an edge in the middle with capacity 1, flanked by edges with capacity 1,000,000. DFS might find a path that crosses that middle edge forward, push 1 unit, then find a path that crosses it backward, push 1 unit, then repeat — 2,000,000 times — before finding the two obvious direct paths. This is the classic adversarial case for Ford-Fulkerson with DFS, and with irrational capacities it can even fail to terminate.
+The problem is the word "any." If you use DFS to find augmenting paths, you might get unlucky. Consider a network with an edge in the middle with capacity 1, flanked by edges with capacity 1,000,000. DFS might find a path that crosses that middle edge forward, push 1 unit, then find a path that crosses it backward, push 1 unit, and repeat. Alternating these two paths can take two million one-unit augmentations. Selecting the direct paths first would take two. This is the classic adversarial case for Ford-Fulkerson with DFS, and with irrational capacities it can even fail to terminate.
 
 ## Edmonds-Karp: BFS to the Rescue
 
@@ -62,10 +61,10 @@ BFS finds the *shortest* augmenting path (fewest edges). This seemingly small ch
 
 - BFS ensures we always pick a shortest path in terms of hop count
 - A key monotonicity property holds: the BFS distance from s to each node never decreases across augmentations
-- After at most O(E) augmentations, at least one edge becomes saturated and never becomes a bottleneck again at that distance level
+- Each augmentation saturates an edge. That edge can become critical again only after its tail's distance from s increases by at least two
 - Combined: at most O(VE) total augmentations, each requiring O(E) BFS work → O(VE²)
 
-For dense graphs this is outperformed by algorithms like Dinic's (O(V²E)) or push-relabel (O(V²√E)), but Edmonds-Karp is simple to implement correctly and fast enough for most practical graphs.
+For dense graphs this is outperformed by algorithms like Dinic's (O(V²E)) or highest-label push-relabel (O(V²√E)), but Edmonds-Karp is simple to implement correctly and fast enough for most practical graphs.
 
 ## Python Implementation
 
@@ -84,7 +83,7 @@ def edmonds_karp(graph, source, sink):
         graph: dict of dicts, graph[u][v] = residual capacity from u to v.
                Modify this in place — it becomes the residual graph after the
                algorithm finishes. Both forward and reverse edges must exist
-               (initialize reverse edges to 0).
+               (initialize missing reverse edges to 0).
         source: source node label
         sink:   sink node label
 
@@ -148,31 +147,13 @@ A few things worth noting about this implementation:
 
 **The graph is modified in place.** After `edmonds_karp` returns, `graph[u][v]` holds the *remaining* residual capacity, not the original capacity. This is intentional — the residual graph after completion is exactly what you need to find the minimum cut (more on that shortly).
 
-**Reverse edges start at zero.** When you build the graph, initialize `graph[v][u] = 0` for every edge (u, v). This is the slot where backward flow will accumulate. If the original graph has no edge v→u, this is fine; if it does, their capacities simply add.
+**Missing reverse edges start at zero.** Every edge (u, v) needs a reverse slot `graph[v][u]`, where backward flow will accumulate. If you build a sparse dictionary, create it with `graph[v].setdefault(u, 0)` so that an existing opposite arc v→u keeps its capacity instead of being overwritten with zero.
 
 **BFS stops early.** Once we reach the sink, we return immediately. We only need one path per iteration.
 
 ## A Concrete Example
 
-Let's trace through a small network with 6 nodes: **s**, **A**, **B**, **C**, **D**, and **t**.
-
-```
-         s
-        / \
-      10   8
-      /     \
-     A       B
-    / \       \
-   6   4      10
-  /     \       \
- C       B       D
-  \     /       / \
-   9   (3)    3   7
-    \  /    /     \
-     t     C       t
-```
-
-More precisely, here are the edges and capacities:
+Let's trace through a small network with 6 nodes: **s**, **A**, **B**, **C**, **D**, and **t**. Here are the edges and capacities:
 
 | Edge | Capacity |
 |------|----------|
@@ -217,10 +198,10 @@ BFS finds this 3-hop path first. Bottleneck: min(10, 6, 9) = **6**. After pushin
 BFS finds this 3-hop path. Bottleneck: min(8, 10, 7) = **7**. After pushing 7 units, D→t is saturated.
 
 **Path 3: s → B → D → C → t**  
-D→t is full, but there's residual capacity on D→C and C→t (9 − 6 = 3 remaining). Bottleneck: min(1, 3, 3) = **1**. (s→B has only 1 remaining after path 2.)
+D→t is full, but there's residual capacity on D→C and C→t (9 − 6 = 3 remaining). Bottleneck: min(1, 3, 3, 3) = **1**. (s→B has only 1 remaining after path 2.)
 
 **Path 4: s → A → B → D → C → t**  
-A→C is saturated, but A→B still has capacity 4. D→t is full, but D→C was only partially used. Bottleneck: min(4, 4, 3, 2, 2) = **2**.
+A→C is saturated, but A→B still has capacity 4. D→t is full, but D→C was only partially used. Bottleneck: min(4, 4, 2, 2, 2) = **2**.
 
 Total: 6 + 7 + 1 + 2 = **16**. That's the maximum flow.
 
@@ -231,6 +212,8 @@ After the algorithm completes, the residual graph shows s→A has 2 units of rem
 Edmonds-Karp runs in **O(VE²)** time, where V is the number of vertices and E is the number of edges.
 
 The argument goes in two parts. First, across all augmentations, the BFS distance from s to each node never decreases (this follows from the monotonicity of shortest augmenting paths under BFS). Second, every time an edge (u, v) becomes a bottleneck (its residual capacity drops to zero), the distance from s to u must increase by at least 2 before (u, v) can become a bottleneck again. Since distances are bounded by V, each edge can be a bottleneck at most O(V) times. With E edges, that's O(VE) total augmentations, each costing O(E) for the BFS. Hence O(VE²).
+
+The O(VE²) bound assumes sparse adjacency with original and reverse arcs. The example above initializes a full V×V table, so a BFS can inspect Θ(V²) slots.
 
 In practice the algorithm is much faster — the worst case requires carefully constructed adversarial graphs. For typical sparse graphs with a few hundred nodes, it's plenty fast.
 
@@ -250,7 +233,7 @@ Max flow shows up in more places than you might expect:
 
 ## What's Next
 
-We computed a max flow of 16 for our example network. But there's a dual question lurking: what's the *minimum* set of edges you could remove to completely disconnect s from t? And why does the answer turn out to be exactly 16?
+We computed a max flow of 16 for our example network. But there's a dual question lurking: among all the sets of edges you could remove to completely disconnect s from t, which cut has the smallest total edge capacity? And why does that capacity turn out to be exactly 16?
 
 That's the **Max-Flow Min-Cut theorem** — one of the most elegant duality results in computer science. It says the maximum flow through a network equals the capacity of the minimum cut, and the proof falls right out of the structure of the residual graph. Once you understand it, you also get a simple algorithm for finding the min cut directly from the completed flow.
 

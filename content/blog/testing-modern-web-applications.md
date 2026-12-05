@@ -14,15 +14,15 @@ Testing is crucial for building reliable web applications. Playwright has emerge
 Playwright offers several advantages over other testing tools:
 
 - **Cross-browser testing** (Chromium, Firefox, WebKit)
-- **Auto-waiting** for elements and network requests
-- **Reliable selectors** and built-in retry logic
+- **Auto-waiting**: Playwright waits for element actionability and retries web-first assertions
+- **Reliable selectors**, plus test retries you can configure
 - **Screenshot and video** capture for debugging
 - **Network interception** for API mocking
 - **Mobile device emulation**
 
 ## Setting Up Playwright
 
-Install Playwright in your project:
+For a Node app with a dev script that serves port 3000, install Playwright Test and its browsers:
 
 ```bash
 npm init -y
@@ -85,50 +85,61 @@ test('homepage loads correctly', async ({ page }) => {
   const heading = page.getByRole('heading', { name: /Hi, I'm Matt/i });
   await expect(heading).toBeVisible();
   
-  // Check navigation links
-  const projectsLink = page.getByRole('link', { name: /projects/i });
+  // Check the navigation link (the page has other links to /projects too)
+  const projectsLink = page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Projects', exact: true });
   await expect(projectsLink).toBeVisible();
 });
 ```
 
 ## Testing User Interactions
 
-Test forms, buttons, and user flows:
+Test links, buttons, and user flows:
 
 ```typescript
-test('contact form submission', async ({ page }) => {
+test('contact section offers an email link', async ({ page }) => {
   await page.goto('/about#get-in-touch');
-  
-  // Fill out form
-  await page.fill('input[name="name"]', 'John Doe');
-  await page.fill('input[name="email"]', 'john@example.com');
-  await page.fill('textarea[name="message"]', 'Test message');
-  
-  // Submit form
-  await page.click('button[type="submit"]');
-  
-  // Verify success message
-  await expect(page.getByText(/thank you/i)).toBeVisible();
+
+  // The Get In Touch section links to email rather than hosting a form
+  const contact = page.locator('#get-in-touch');
+  await expect(contact.locator('a[href^="mailto:"]')).toBeVisible();
 });
 
 test('navigation between pages', async ({ page }) => {
   await page.goto('/');
-  
-  // Click projects link
-  await page.click('a[href="/projects"]');
-  
+
+  // Click the Projects link in the visible desktop navigation
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Projects', exact: true })
+    .click();
+
   // Verify we're on projects page
   await expect(page).toHaveURL(/\/projects/);
-  await expect(page.getByRole('heading', { name: /my projects/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Case Studies', exact: true })).toBeVisible();
 });
 ```
 
 ## Testing API Interactions
 
-Mock API responses for reliable testing:
+Mock API responses for reliable testing. This example assumes the page fetches /api/projects from the browser and renders its returned titles. This portfolio renders projects on the server. A minimal fixture page for it, served by your test app at `/projects`, looks like this:
+
+```html
+<!doctype html><title>Fixture</title><ul id="list"></ul>
+<script>
+  fetch('/api/projects').then(r => r.json()).then(projects => {
+    for (const p of projects) {
+      const li = document.createElement('li');
+      li.textContent = p.title;
+      list.append(li);
+    }
+  });
+</script>
+```
 
 ```typescript
-test('projects page loads projects from API', async ({ page }) => {
+test('Fixture app loads projects from API', async ({ page }) => {
   // Intercept API request
   await page.route('**/api/projects', async route => {
     await route.fulfill({
@@ -153,9 +164,10 @@ test('projects page loads projects from API', async ({ page }) => {
 
 ## Component Testing
 
-For React/Next.js applications, test components in isolation:
+For React/Next.js applications, test components in isolation. Set up Playwright's experimental React component-test project before using `mount`. For this example, use the experimental React component runner from Playwright 1.61.0.
 
 ```typescript
+// ProjectCard.spec.tsx, run in the component-test project
 import { test, expect } from '@playwright/experimental-ct-react';
 import { ProjectCard } from './ProjectCard';
 
@@ -207,23 +219,30 @@ Create reusable page objects:
 
 ```typescript
 // pages/ProjectsPage.ts
+import type { Page } from '@playwright/test';
+
 export class ProjectsPage {
   constructor(private page: Page) {}
-  
+
   async goto() {
     await this.page.goto('/projects');
   }
-  
-  async getProjectCard(title: string) {
-    return this.page.getByRole('article').filter({ hasText: title });
+
+  getProjectLink(title: string) {
+    return this.page
+      .getByRole('heading', { name: title, exact: true })
+      .getByRole('link', { name: title, exact: true });
   }
-  
+
   async clickProject(title: string) {
-    await this.getProjectCard(title).click();
+    await this.getProjectLink(title).click();
   }
 }
 
 // tests/projects.spec.ts
+import { test } from '@playwright/test';
+import { ProjectsPage } from '../pages/ProjectsPage';
+
 test('viewing project details', async ({ page }) => {
   const projectsPage = new ProjectsPage(page);
   await projectsPage.goto();
@@ -234,19 +253,24 @@ test('viewing project details', async ({ page }) => {
 
 ### 4. Handle Async Operations
 
-Playwright auto-waits, but be explicit when needed:
+Playwright auto-waits, but be explicit when needed. Wait for the content a user would see rather than for the network to go quiet:
 
 ```typescript
-// Wait for network to be idle
-await page.goto('/', { waitUntil: 'networkidle' });
+// Wait for the rendered content
+await page.goto('/projects');
+await expect(page.getByRole('heading', { name: 'Case Studies', exact: true })).toBeVisible();
+```
 
-// Wait for specific element
-await page.waitForSelector('.loading-spinner', { state: 'hidden' });
+In the fixture app from the API example, register the wait before the action that triggers the request, so the response cannot arrive before you start listening:
 
+```typescript
 // Wait for API response
-await page.waitForResponse(response => 
-  response.url().includes('/api/projects') && response.status() === 200
+await page.route('**/api/projects', route => route.fulfill({ json: [{ title: 'Test Project' }] }));
+const responsePromise = page.waitForResponse(r =>
+  new URL(r.url()).pathname === '/api/projects' && r.status() === 200
 );
+await page.goto('/projects');
+await responsePromise;
 ```
 
 ## Visual Regression Testing
@@ -283,7 +307,7 @@ npx playwright test --project=firefox
 
 ## CI/CD Integration
 
-Add Playwright to your CI pipeline:
+Add Playwright to your CI pipeline. This workflow assumes a Node-based app and a committed package lockfile.
 
 ```yaml
 # .github/workflows/test.yml
@@ -293,12 +317,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '24' }
       - run: npm ci
       - run: npx playwright install --with-deps
       - run: npx playwright test
-      - uses: actions/upload-artifact@v3
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: playwright-report
