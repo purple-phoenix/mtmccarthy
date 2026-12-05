@@ -14,8 +14,8 @@ Testing is crucial for building reliable web applications. Playwright has emerge
 Playwright offers several advantages over other testing tools:
 
 - **Cross-browser testing** (Chromium, Firefox, WebKit)
-- **Auto-waiting** for elements and network requests
-- **Reliable selectors** and built-in retry logic
+- **Auto-waiting**: Playwright waits for element actionability and retries web-first assertions
+- **Reliable selectors**, plus test retries you can configure
 - **Screenshot and video** capture for debugging
 - **Network interception** for API mocking
 - **Mobile device emulation**
@@ -149,7 +149,7 @@ test('Fixture app loads projects from API', async ({ page }) => {
 
 ## Component Testing
 
-For React/Next.js applications, test components in isolation:
+For React/Next.js applications, test components in isolation. Set up Playwright's experimental React component-test project before using `mount`:
 
 ```typescript
 import { test, expect } from '@playwright/experimental-ct-react';
@@ -237,19 +237,23 @@ test('viewing project details', async ({ page }) => {
 
 ### 4. Handle Async Operations
 
-Playwright auto-waits, but be explicit when needed:
+Playwright auto-waits, but be explicit when needed. Wait for the content a user would see rather than for the network to go quiet:
 
 ```typescript
-// Wait for network to be idle
-await page.goto('/', { waitUntil: 'networkidle' });
+// Wait for the rendered content
+await page.goto('/projects');
+await expect(page.getByRole('heading', { name: 'Case Studies', exact: true })).toBeVisible();
+```
 
-// Wait for specific element
-await page.waitForSelector('.loading-spinner', { state: 'hidden' });
+In the fixture app from the API example, register the wait before the action that triggers the request, so the response cannot arrive before you start listening:
 
+```typescript
 // Wait for API response
-await page.waitForResponse(response => 
-  response.url().includes('/api/projects') && response.status() === 200
+const responsePromise = page.waitForResponse(r =>
+  new URL(r.url()).pathname === '/api/projects' && r.status() === 200
 );
+await page.goto('/projects');
+await responsePromise;
 ```
 
 ## Visual Regression Testing
