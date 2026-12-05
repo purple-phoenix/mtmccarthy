@@ -36,8 +36,8 @@ insert(x):
 
 **To query an element**, run it through the same `k` hash functions and check all `k` positions:
 
-- If **any** of those bits is `0`, the element is *definitely not* in the set. (If you'd ever inserted it, all `k` bits would have been set.)
-- If **all** of those bits are `1`, the element is *probably* in the set.
+- If **any** of those bits is `0`, the element is *definitely not* in the set. A zero bit at one of the key's hashed positions proves the key was never inserted into this intact, insert-only filter. (If you'd ever inserted it, all `k` bits would have been set.)
+- If **all** of those bits are `1`, the key *might* have been inserted.
 
 ```
 query(x):
@@ -87,15 +87,15 @@ The visualization below is a live Bloom filter with a 32-bit array and 3 hash fu
 
 ## Where They're Actually Used
 
-Bloom filters show up anywhere a cheap, memory-resident "probably not" can save an expensive lookup:
+Bloom filters show up anywhere a cheap, memory-resident "definitely not" can save an expensive lookup:
 
-- **Databases and storage engines.** LSM-tree stores like Cassandra, RocksDB, and HBase keep a Bloom filter per on-disk table. Before reading a table from disk to look for a key, they check the filter; a "definitely not present" skips the disk read entirely. Since most keys aren't in most tables, this eliminates the vast majority of wasted I/O.
-- **Caches and CDNs.** A "one-hit-wonder" filter avoids caching URLs that have only ever been requested once — the filter tracks whether a URL has been seen before, so cache space isn't wasted on content nobody re-requests.
-- **Web browsers and security.** Historically, Chrome used a Bloom-filter-style structure for its Safe Browsing malicious-URL list: a local filter gives a fast "definitely safe," and only a "maybe malicious" triggers a network check against the authoritative list.
-- **Deduplication.** Crawlers, log pipelines, and analytics systems use them to skip already-seen items (URLs, event IDs) without storing every item exactly.
+- **Databases and storage engines.** Databases can use Bloom filters to skip some data reads. A "definitely not present" skips the read; a positive takes the normal lookup path.
+- **Caches and CDNs.** A "one-hit-wonder" filter avoids caching URLs that have only ever been requested once — the filter tracks whether a URL has been seen before, so cache space isn't wasted on content nobody re-requests. A cache-on-second-hit policy can occasionally cache a first-hit item.
+- **Web browsers and security.** Older Chrome Safe Browsing code used a Bloom filter to screen prefixes from the list of known threats. Chrome later added server-side real-time checks to Standard protection.
+- **Deduplication.** Crawlers, log pipelines, and analytics systems use them to skip already-seen items (URLs, event IDs) without storing every item exactly. A filter-only deduper may discard unseen items, so confirm positives against an exact set when missing an item matters.
 - **Distributed systems.** They compactly summarize set membership to send across the network — "here's roughly what I have" — so peers can avoid transferring data the other side already holds.
 
-The common thread: a false positive is *cheap* (you do a bit of redundant work — one extra disk read, one extra network check) while the memory savings are *enormous*. When your error is affordable and one-sided, trading a little accuracy for a lot of space is one of the best deals in systems engineering.
+The common thread: when a positive goes on to an exact check, a false positive costs only a bit of redundant work (one extra disk read, one extra network check) while the memory savings are *enormous*. When your error is affordable and one-sided, trading a little accuracy for a lot of space is one of the best deals in systems engineering.
 
 ## What Bloom Filters Can't Do
 
@@ -105,4 +105,4 @@ The classic Bloom filter has real limitations worth knowing before you reach for
 - **No enumeration.** The filter can't tell you *what* it contains — it stores fingerprints, not elements.
 - **Fixed capacity.** `m` and `k` are chosen up front for a target `n`. Blow past that `n` and your false-positive rate climbs past the design target. (Scalable Bloom filters chain multiple filters to grow gracefully.)
 
-None of these are flaws so much as the shape of the trade. A Bloom filter is what you get when you decide that "have I seen this?" is worth answering approximately, in exchange for answering it in almost no space — and, crucially, never being wrong in the direction that would hurt you.
+None of these are flaws so much as the shape of the trade. A Bloom filter is what you get when you decide that "have I seen this?" is worth answering approximately, in exchange for answering it in almost no space — and, crucially, never answering "no" for a key you inserted.
