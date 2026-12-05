@@ -12,7 +12,7 @@
   // ── State ────────────────────────────────────────────────────────────────────
   let bits;            // Array(M) of 0/1
   let inserted;        // Set of strings actually inserted (ground truth)
-  let last;            // { type, item, positions:[{idx,wasSet}], present, falsePositive } | null
+  let last;            // { type, item, positions:[{idx,wasSet}], present, falsePositive } | { type: 'no-fp', positions: [] } | null
 
   function initState() {
     bits = new Array(M).fill(0);
@@ -162,7 +162,9 @@
     panel.appendChild(controls);
 
     // ── Result banner ─────────────────────────────────────────────────────────
-    if (last) {
+    // A false-positive search that found nothing has no item or bits to
+    // describe; it shows only the hint under the buttons.
+    if (last && last.type !== 'no-fp') {
       const banner = document.createElement('div');
       const posList = last.positions.map((p) => p.idx).join(', ');
       let bg, border, textColor, html;
@@ -270,10 +272,7 @@
       if (fpItem) {
         queryItem(fpItem);
       } else {
-        last = {
-          type: 'query', item: '(none found)', positions: [], present: false, falsePositive: false,
-          note: 'no-fp',
-        };
+        last = { type: 'no-fp', positions: [] };
       }
       render(container);
     };
@@ -285,7 +284,7 @@
     panel.appendChild(btnRow);
 
     // No-false-positive hint
-    if (last && last.note === 'no-fp') {
+    if (last && last.type === 'no-fp') {
       const hint = document.createElement('div');
       hint.style.cssText = 'text-align:center;font-size:12px;color:#9ca3af;margin-top:10px;';
       hint.textContent = 'No false positive among short candidates yet — insert more items to crowd the array, then try again.';
