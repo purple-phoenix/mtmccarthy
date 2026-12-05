@@ -24,7 +24,7 @@ If you accept too early, you might miss better candidates later. If you wait too
 
 ## The Optimal Solution: The 37% Rule
 
-The mathematical solution is elegant: **Interview and reject the first 37% of candidates (approximately 1/e, where e is Euler's number ≈ 2.718), then select the first candidate who is better than all previous candidates.**
+The mathematical solution is elegant: **For a large pool, interview and reject the first 37% of candidates (approximately 1/e, where e is Euler's number ≈ 2.718), then select the first candidate who is better than all previous candidates.**
 
 For a large pool, this strategy gives you approximately a **37% chance** of selecting the best candidate—which sounds low, but is actually optimal when you can't go back. As n grows large, the probability converges to 1/e ≈ 0.368.
 
@@ -67,9 +67,9 @@ def secretary_problem_hiring(
     n = len(candidates)
     if n == 0:
         raise ValueError("Need at least one candidate")
+    if not 0 <= look_see_percentage < 1:
+        raise ValueError("look_see_percentage must be at least 0 and below 1")
     look_see_count = int(n * look_see_percentage)
-    if not 0 <= look_see_count < n:
-        raise ValueError("The look-see phase must leave at least one candidate")
 
     # With no look-see phase, the first candidate is the first record
     if look_see_count == 0:
