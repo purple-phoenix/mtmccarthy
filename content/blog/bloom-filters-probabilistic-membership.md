@@ -60,7 +60,7 @@ A false positive happens when an element you *never* inserted just happens to ha
 
 Three numbers govern a Bloom filter: the bit-array size `m`, the number of inserted elements `n`, and the number of hash functions `k`. They trade off against each other in a way that has a clean closed form.
 
-After inserting `n` elements into `m` bits using `k` independent uniform hash functions, the probability that a given bit is still `0` is:
+After inserting `n` distinct elements into `m` bits using `k` hash functions whose outputs are independent and uniform across keys and hashes, the probability that a given bit is still `0` is:
 
 ```
 P(bit is 0) = (1 - 1/m)^(kn) ≈ exp(-kn/m)
@@ -93,7 +93,7 @@ Bloom filters show up anywhere a cheap, memory-resident "definitely not" can sav
 - **Caches and CDNs.** A "one-hit-wonder" filter avoids caching URLs that have only ever been requested once — the filter tracks whether a URL has been seen before, so cache space isn't wasted on content nobody re-requests. A cache-on-second-hit policy can occasionally cache a first-hit item.
 - **Web browsers and security.** Older Chrome Safe Browsing code used a Bloom filter to screen prefixes from the list of known threats. Chrome later added server-side real-time checks to Standard protection.
 - **Deduplication.** Crawlers, log pipelines, and analytics systems use them to skip already-seen items (URLs, event IDs) without storing every item exactly. A filter-only deduper may discard unseen items, so confirm positives against an exact set when missing an item matters.
-- **Distributed systems.** They compactly summarize set membership to send across the network — "here's roughly what I have" — so peers can avoid transferring data the other side already holds.
+- **Distributed systems.** They compactly summarize set membership to send across the network — "here's roughly what I have" — so peers can avoid transferring data the other side already holds. When skipping an item the peer actually lacks would lose data, verify positive hits.
 
 The common thread: when a positive goes on to an exact check, a false positive costs only a bit of redundant work (one extra disk read, one extra network check) while the memory savings are *enormous*. When your error is affordable and one-sided, trading a little accuracy for a lot of space is one of the best deals in systems engineering.
 
