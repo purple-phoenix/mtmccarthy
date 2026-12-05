@@ -17,7 +17,7 @@ A\* formalizes this. It expands nodes in order of `f(n) = g(n) + h(n)`, where `g
 - **Admissibility**: `h(n) ≤ h*(n)` for every node, where `h*(n)` is the *true* optimal cost-to-go. An admissible heuristic never overestimates, and it's the hypothesis of the classical theorem: A\* with an admissible heuristic returns an optimal path.
 - **Consistency**: `h(n) ≤ c(n, n') + h(n')` for every edge — a triangle inequality. With `h(goal) = 0`, consistency implies admissibility, and it guarantees A\* never needs to re-expand a node. An admissible but inconsistent heuristic can require reopening nodes to preserve optimality.
 
-And there's a third idea that gets less airtime than it deserves: **informedness**. Among admissible heuristics, bigger is better. If `h₁(n) ≥ h₂(n)` everywhere (both admissible), then every node A\* must expand with `h₁` (those with `f` below the optimal cost `C*`) is also expanded with `h₂`; nodes tied at `f = C*` depend on tie-breaking. The heuristic `h = 0` is admissible — that's just Dijkstra — but it's maximally uninformed. The entire game of heuristic design is pushing `h` up toward `h*` without crossing it.
+And there's a third idea that gets less airtime than it deserves: **informedness**. Among admissible heuristics, bigger is better. If `h₁` and `h₂` are both consistent and `h₁(n) ≥ h₂(n)` everywhere, then every node A\* must expand with `h₁` (those with `g*(n) + h₁(n)` below the optimal cost `C*`, where `g*(n)` is the optimal cost from the start) is also expanded with `h₂`; nodes tied at `C*` depend on tie-breaking. For admissible but inconsistent heuristics the comparison is not this clean. The heuristic `h = 0` is admissible — that's just Dijkstra — but it's maximally uninformed. The entire game of heuristic design is pushing `h` up toward `h*` without crossing it.
 
 So what's at the top of that ladder?
 
@@ -41,13 +41,13 @@ h*(n) = −V*(n)
 
 Not analogous. Not "related in spirit." The same function, wearing different notation in different textbooks. The AI-search literature calls it the perfect heuristic and treats it as an unreachable ideal to approximate by hand — relax the problem, take a max over pattern databases, and so on. The RL literature calls it the optimal value function and treats it as the thing to *learn* — value iteration and Q-learning target it under their convergence conditions, while TD prediction estimates the value of the policy being followed.
 
-Which means **learning a heuristic and learning a value function are the same problem viewed from two angles.** A hand-designed heuristic like Manhattan distance is a closed-form lower bound on `V*`. A learned heuristic is a function approximator `ĥ_θ(n) ≈ V*(n)`. Once you see this, a lot of otherwise-separate literature snaps into one picture — AlphaZero's value network, for instance, plays an analogous role in game-tree search, though it estimates game outcomes rather than path costs.
+Which means **learning a heuristic and learning a value function are the same problem viewed from two angles.** A hand-designed heuristic like Manhattan distance is a closed-form lower bound on `h*`. A learned heuristic is a function approximator `ĥ_θ(n) ≈ h*(n)`, which is `V*(n)` in the cost convention and `−V*(n)` when rewards are negative costs. Once you see this, a lot of otherwise-separate literature snaps into one picture — AlphaZero's value network, for instance, plays an analogous role in game-tree search, though it estimates game outcomes rather than path costs.
 
 ## Watch the identity work
 
 The interactive grid below makes the informedness ladder concrete. Same maze, same A\* implementation, three heuristics: `h = 0` (Dijkstra — the flood fill), Manhattan distance (admissible, but blind to walls — it gets lured into the pocket), and `h = V*` (the exact cost-to-go, computed by solving the maze from the goal backwards). With `V*`, watch A\* expand only nodes on optimal paths, with tie-breaking choosing among them.
 
-The `V*` demo is admittedly a party trick: computing exact cost-to-go for every cell means solving the whole problem backwards first, which is precisely why nobody hands A\* the perfect heuristic in practice. The point is what it shows — search effort shrinks as your `h` closes the gap to `V*`. Every improvement in the heuristic is a refund on search.
+The `V*` demo is admittedly a party trick: computing exact cost-to-go for every cell means solving the whole problem backwards first, which is precisely why nobody hands A\* the perfect heuristic in practice. The point is what it shows — search effort shrinks as your `h` closes the gap to `V*`. For consistent heuristics, raising `h` toward `V*` can only shrink the set of nodes A\* must expand.
 
 ## When there's no geometry to lean on
 
@@ -55,7 +55,7 @@ Straight-line and Manhattan distance work because those graphs are embedded in a
 
 **1. Supervised learning.** Run a classical solver (Dijkstra, A\*) on many small instances to generate ground-truth `h*` labels, then train a network `ĥ_θ(n) ≈ h*(n)` from node features. Simplest option, works well when optimal labels are cheap to generate. The catch: nothing about regression preserves admissibility, so the optimality guarantee is gone the moment you swap in the learned function.
 
-**2. Reinforcement learning.** Frame the search as an MDP and learn `V_θ(s)` directly via TD-learning, Q-learning, or policy gradients — the learned value function *is* the heuristic, no relabeling needed. This is the right tool when the state space is too large to solve exactly, because it needs no labeled optima — just a reward signal and exploration. AlphaZero's value network is this idea applied to game trees.
+**2. Reinforcement learning.** Frame the search as an MDP and learn `V_θ(s)` directly via TD-learning, Q-learning, or policy gradients — the learned value function serves as the heuristic (negated if rewards are negative costs), no relabeling needed. This is the right tool when the state space is too large to solve exactly, because it needs no labeled optima — just a reward signal and exploration. AlphaZero's value network is this idea applied to game trees.
 
 **3. End-to-end.** Differentiate through the search algorithm itself, so the training signal reaches the network through the search. [Neural A\*](https://arxiv.org/abs/2009.07476) (Yonetani et al., ICML 2021) trains an encoder to produce a guidance map for differentiable search. Its supervised loss compares the search history with demonstration paths.
 
