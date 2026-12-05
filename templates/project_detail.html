@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 
 {% block title %}{{ project.title }} - Matt McCarthy{% endblock %}
+{% block document_title %}{{ project.title }}{% endblock %}
 
 {% block meta_description %}{{ project.description or page_description }}{% endblock %}
+{% block search_description %}{{ project.search_description or self.meta_description() }}{% endblock %}
 
 {% block og_image %}{% if project.image_url and not project.image_url.lower().endswith('.svg') %}{{ project.image_url if project.image_url.startswith('http') else site_url ~ project.image_url }}{% else %}{{ super() }}{% endif %}{% endblock %}
 

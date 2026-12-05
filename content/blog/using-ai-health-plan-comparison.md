@@ -3,6 +3,7 @@ title: "Using AI to Actually Compare Health Plans (Not Just Google Them)"
 date: "2026-04-06"
 category: "AI & Automation"
 excerpt: "I gave Claude a one-sentence brief about health insurance and got back a structured analysis that would have taken me a weekend. Here's what the workflow looked like."
+search_description: "I gave Claude a one-sentence brief about health insurance and got back a structured analysis that would have taken me a weekend."
 read_time: "8"
 ---
 
