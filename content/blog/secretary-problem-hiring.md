@@ -9,11 +9,11 @@ image_url: "/static/images/secretary-problem-hiring.png"
 
 The "Secretary Problem" is one of the most famous problems in optimal stopping theory. Also known as the marriage problem or the best-choice problem, it asks: *How do you maximize your chances of selecting the best candidate when you must make decisions sequentially without the ability to go back?*
 
-While the problem was originally framed around selecting a secretary (hence the name), it has fascinating applications to hiring in tech—and equally important limitations that every hiring manager should understand.
+An early printed version was Martin Gardner's game of googol, played with slips of paper; the hiring framing gave the problem its best-known name. It has fascinating applications to hiring in tech—and equally important limitations that every hiring manager should understand.
 
 ## The Problem Setup
 
-Imagine you're hiring for a role and you have **n** candidates to interview. The rules are:
+Imagine you're hiring for a role and you have **n** candidates to interview. In the classical hiring model, the number of candidates is known, ranks are distinct, arrivals are uniformly random, and you see only relative ranks. The rules are:
 
 1. **Sequential evaluation**: You must interview candidates one at a time in random order
 2. **Immediate decisions**: After each interview, you must either accept or reject that candidate
@@ -26,7 +26,7 @@ If you accept too early, you might miss better candidates later. If you wait too
 
 The mathematical solution is elegant: **Interview and reject the first 37% of candidates (approximately 1/e, where e is Euler's number ≈ 2.718), then select the first candidate who is better than all previous candidates.**
 
-This strategy gives you approximately a **37% chance** of selecting the best candidate—which sounds low, but is actually optimal when you can't go back. As n grows large, the probability converges to 1/e ≈ 0.368.
+For a large pool, this strategy gives you approximately a **37% chance** of selecting the best candidate—which sounds low, but is actually optimal when you can't go back. As n grows large, the probability converges to 1/e ≈ 0.368.
 
 ### Why 37%?
 
@@ -38,11 +38,11 @@ The 1/e fraction emerges naturally from this optimization. For smaller pools, th
 
 ## Applying It to Real Hiring
 
-Let's say you're interviewing 10 candidates for a software engineering role. The 37% rule suggests:
+Let's say you're interviewing 10 candidates for a software engineering role. With ten candidates, skip the first three and take the first later candidate who beats those three. This wins about 39.87% of the time:
 
-1. **Interview and reject the first 3-4 candidates** (37% of 10)
+1. **Interview and reject the first 3 candidates**
 2. **Note the best candidate from this "look-see" phase**
-3. **Hire the first candidate from the remaining 6-7 who is better than your best from phase one**
+3. **Hire the first candidate from the remaining 7 who is better than your best from phase one**
 
 Here's a Python implementation to demonstrate:
 
@@ -65,14 +65,24 @@ def secretary_problem_hiring(
         Dictionary with selection details
     """
     n = len(candidates)
+    if n == 0:
+        raise ValueError("Need at least one candidate")
     look_see_count = int(n * look_see_percentage)
-    
+    if not 0 <= look_see_count < n:
+        raise ValueError("The look-see phase must leave at least one candidate")
+
+    # With no look-see phase, the first candidate is the first record
+    if look_see_count == 0:
+        return {
+            "selected_index": 0,
+            "selected_score": candidates[0],
+            "threshold": None,
+            "best_score": max(candidates),
+            "is_best": candidates[0] == max(candidates)
+        }
+
     # Phase 1: Look-see phase - find the best candidate
-    look_see_candidates = candidates[:look_see_count]
-    if not look_see_candidates:
-        return {"selected": None, "error": "Need at least one candidate for look-see"}
-    
-    threshold = max(look_see_candidates)
+    threshold = max(candidates[:look_see_count])
     
     # Phase 2: Select first candidate better than threshold
     for i in range(look_see_count, n):
@@ -94,20 +104,28 @@ def secretary_problem_hiring(
         "is_best": candidates[-1] == max(candidates)
     }
 
+def theoretical_success(n: int, skip: int) -> float:
+    """Exact chance of picking the best when skipping `skip` of `n` candidates."""
+    if skip == 0:
+        return 1 / n
+    return skip / n * sum(1 / i for i in range(skip, n))
+
 # Example: Simulate 1000 hiring processes with 10 candidates
-def simulate_hiring(num_simulations=1000, num_candidates=10):
+def simulate_hiring(num_simulations=1000, num_candidates=10, look_see_percentage=0.37):
     successes = 0
     for _ in range(num_simulations):
         # Random candidate quality scores
         candidates = [random.random() for _ in range(num_candidates)]
-        result = secretary_problem_hiring(candidates)
-        if result.get("is_best"):
+        result = secretary_problem_hiring(candidates, look_see_percentage)
+        if result["is_best"]:
             successes += 1
-    
+
+    skip = int(num_candidates * look_see_percentage)
     success_rate = successes / num_simulations
     print(f"Success rate over {num_simulations} simulations: {success_rate:.2%}")
-    print(f"Expected (theoretical): ~37%")
-    
+    print(f"Theoretical for n={num_candidates}, skip={skip}: "
+          f"{theoretical_success(num_candidates, skip):.2%}")
+
     return success_rate
 
 # Run simulation
@@ -151,11 +169,11 @@ The "look-see" phase concept is useful. Interviewing a few candidates before mak
 
 ### Avoiding Premature Decisions
 
-The math validates a common intuition: **don't hire the first acceptable candidate**. Even if you don't follow the exact 37% rule, the principle of establishing a threshold before making offers is sound.
+Under its rules, the math supports a common intuition: **see some candidates before you commit**. The model optimizes the chance of picking the single best candidate, so treat it as a reason to calibrate rather than a rule against early offers.
 
 ### Managing Time Pressure
 
-When facing pressure to hire quickly, the Secretary Problem suggests: "If you must hire from n candidates, spending 37% of your time on exploration maximizes your chances of success." This can help push back against unrealistic timelines.
+When facing pressure to hire quickly, remember what the model does and does not say. The large-pool cutoff is about 37% of candidates under the model. Use the actual interview process to decide how to spend time.
 
 ## Practical Adaptation
 
