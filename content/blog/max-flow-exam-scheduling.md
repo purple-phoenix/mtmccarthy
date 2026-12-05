@@ -6,7 +6,7 @@ excerpt: "How do you assign exams to rooms and proctors simultaneously? Build a 
 read_time: "15"
 ---
 
-It's finals week. You're the department coordinator, and you have 20 exams to schedule. There are 15 rooms available and 6 proctors on duty. Each exam needs one room and one proctor. Each room can hold at most one exam, and each proctor can monitor up to 5 exams. Can you make it work?
+It's finals week. You're the department coordinator, and you have 20 exams to schedule. There are 15 rooms available and 6 proctors on duty. Suppose each room is available for one entire exam and each exam needs one room and one proctor. Each proctor can monitor up to 5 exams. With 20 exams and 15 rooms, five room assignments are already impossible. How do you check a schedule like this systematically, and see where it falls short?
 
 You could try brute force — enumerate every possible assignment and check the constraints. But that's combinatorially explosive. You could model it as an integer program and throw a solver at it. But there's a cleaner approach hiding in plain sight: this is a max flow problem.
 
@@ -54,7 +54,7 @@ Every valid schedule gives a flow of **2n**. Send one unit along each exam's roo
 
 Conversely, a flow of **2n** fills all 2n edges out of S. Edmonds-Karp preserves integer flows, so each room need sends its unit to exactly one room and each proctor need sends its unit to exactly one proctor. Read the assignments from the resource edges carrying flow.
 
-A flow below **2n** means some needs are unmet. An exam can receive just one resource, so the flow value counts assigned resources. Count the exams with both resources to find how many are fully assigned in that result.
+A flow below **2n** means some needs are unmet. An exam can receive just one resource, so the flow value counts assigned resources. Count the exams with both resources to find how many are fully assigned in that result. A maximum partial flow need not maximize the number of fully assigned exams.
 
 ## A Worked Example
 
@@ -70,7 +70,7 @@ Take **4 exams, 4 rooms, and 2 proctors**, with every exam compatible with every
 
 That's **38 forward edges**, with a reverse edge for each in the residual graph.
 
-Edmonds-Karp can find these augmenting paths, each with a bottleneck of 1:
+With one BFS tie-breaking order, the algorithm can take these paths, each with a bottleneck of 1:
 
 1. **S → E1r → R1 → T**
 2. **S → E2r → R2 → T**
@@ -269,7 +269,7 @@ The residual graph adds one reverse edge per forward edge. In the Python impleme
 The basic model generalizes naturally:
 
 ### Time Slots
-If each exam already has a time slot, give every room a separate node of capacity 1 for each slot. Connect each exam's room need only to room nodes in its slot. Choosing times jointly with rooms and proctors requires additional constraints.
+If each exam already has a time slot, give every room a separate node of capacity 1 for each slot. Connect each exam's room need only to room nodes in its slot. If proctors cannot supervise simultaneous exams, give each proctor a capacity-one node per slot connected to a total-load node. Choosing times jointly with rooms and proctors requires additional constraints.
 
 ### Room Capacity Constraints
 Some rooms are lecture halls (200 seats), others are seminar rooms (30 seats). Connect the exam's room need Eᵢr only to rooms that have enough seats.
