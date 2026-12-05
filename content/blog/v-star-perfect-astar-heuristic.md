@@ -3,6 +3,7 @@ title: "V* Is the Perfect A* Heuristic"
 date: "2026-07-06"
 category: "AI & Machine Learning"
 excerpt: "The optimal value function from reinforcement learning is the perfect heuristic for A* — not a metaphor, the same mathematical object. That one identity explains what learned heuristics are actually approximating, and why admissibility is the thing they risk losing."
+search_description: "The optimal value function from reinforcement learning is the perfect heuristic for A* — not a metaphor, the same mathematical object."
 read_time: "9"
 ---
 

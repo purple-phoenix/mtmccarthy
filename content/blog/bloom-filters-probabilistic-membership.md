@@ -3,6 +3,7 @@ title: "Bloom Filters: Fast Set Membership in Almost No Space"
 date: "2026-07-05"
 category: "Algorithms"
 excerpt: "A Bloom filter answers \"have I seen this before?\" using a tiny bit array and a handful of hash functions. It can be wrong — but only in one direction. Here's the mechanism, the math, and an interactive filter you can poke at."
+search_description: "A Bloom filter answers \"have I seen this before?\" using a tiny bit array and a handful of hash functions. It can be wrong — but only in one direction."
 read_time: "11"
 ---
 

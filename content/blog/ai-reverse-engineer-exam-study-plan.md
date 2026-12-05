@@ -3,6 +3,7 @@ title: "Reverse-Engineering a Final Exam With AI (When You're Out of Time)"
 date: "2026-07-05"
 category: "AI & Automation"
 excerpt: "Crunch mode has one rule: study what the exam actually tests, not what the syllabus covers. Here's the workflow I use to hand an AI a stack of past exams and get back a prioritized, time-boxed study plan."
+search_description: "Here's the workflow I use to hand an AI a stack of past exams and get back a prioritized, time-boxed study plan."
 read_time: "8"
 ---
 

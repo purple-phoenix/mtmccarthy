@@ -3,6 +3,7 @@
     "slug": "astroai-at-most-once-publishing",
     "title": "AstroAI: Social Publishing That Never Double-Posts",
     "description": "An unattended social publisher for AstroAI that treats a public post as irreversible. Every post needs a sealed, append-only human approval of its exact bytes, and any send whose outcome can't be proven is held for a person instead of retried.",
+    "search_description": "An unattended social publisher for AstroAI that treats a public post as irreversible.",
     "tags": [
       "Python",
       "SQLite",
@@ -90,6 +91,7 @@
     "slug": "astroai-review-evidence",
     "title": "AstroAI: Review Evidence for Agent-Built Pull Requests",
     "description": "Review infrastructure for a product built mostly through coding-agent PRs. An offline Playwright harness produces self-contained visual evidence pinned to the exact head commit, and a PR contract enforced in CI requires a private live preview plus a manual review plan for that specific feature.",
+    "search_description": "Review infrastructure for a product built mostly through coding-agent PRs.",
     "tags": [
       "Playwright",
       "pytest",
@@ -174,6 +176,7 @@
     "slug": "astroai-chart-engine-cutover",
     "title": "AstroAI: An Evidence-Backed Chart Engine Cutover",
     "description": "Moved AstroAI's natal chart computation from a paid hosted API to local Swiss Ephemeris math. The cutover was approved on an offline fidelity harness that runs 15 chart inputs: it checks every planet, angle, and house cusp of 13 charts against direct Swiss Ephemeris calls, checks the planets of the two baseline charts against NASA JPL Horizons, and confirms that the two DST inputs are rejected rather than guessed.",
+    "search_description": "Moved AstroAI's natal chart computation from a paid hosted API to local Swiss Ephemeris math.",
     "tags": [
       "Python",
       "Swiss Ephemeris",
@@ -520,6 +523,7 @@
     "slug": "ai-agent-orchestration",
     "title": "AI Agent Orchestration",
     "description": "Building and orchestrating teams of AI coding agents using Claude Code, OpenClaw, Codex, and Paperclip. Using agents to autonomously build features, write content, fix bugs, and run overnight — across multiple live projects simultaneously. Learning what works, what does not, and how to get the most out of AI-assisted development in real production environments.",
+    "search_description": "Building and orchestrating teams of AI coding agents using Claude Code, OpenClaw, Codex, and Paperclip.",
     "tags": [
       "Claude Code",
       "OpenClaw",
@@ -541,6 +545,7 @@
     "slug": "log-anomaly-detection",
     "title": "Embedded Log Anomaly Detection",
     "description": "A machine learning pipeline for prioritizing anomalous embedded-system test logs using Sentence Transformer embeddings and cosine similarity. Built for a CS 589 project, it compares several BERT-based encoders, normalizes timestamp-heavy data, and fine-tunes all-MiniLM-L6-v2 to separate abnormal and normal test runs without exposing proprietary log content.",
+    "search_description": "A machine learning pipeline for prioritizing anomalous embedded-system test logs using Sentence Transformer embeddings and cosine similarity.",
     "tags": [
       "Python",
       "Sentence Transformers",
@@ -567,6 +572,7 @@
     "slug": "lstm-stock-prediction",
     "title": "LSTM Stock Price Prediction",
     "description": "A neural network-based stock price prediction system using Long Short-Term Memory (LSTM) networks. Built as a final project for CS 682 Neural Networks course at UMass Amherst. Implements a multi-layer LSTM architecture with dropout regularization, layer normalization, and early stopping for predicting daily stock closing prices.",
+    "search_description": "A neural network-based stock price prediction system using Long Short-Term Memory (LSTM) networks.",
     "tags": [
       "Python",
       "TensorFlow",

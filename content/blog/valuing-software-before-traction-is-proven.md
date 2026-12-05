@@ -3,6 +3,7 @@ title: "Valuing a Software Product Before Traction Is Proven"
 date: "2026-07-31"
 category: "AstroAI"
 excerpt: "Replacement cost, strategic value, sale value, and venture value answer different questions. Before traction, the honest approach is to keep them separate and expose the assumptions."
+search_description: "Replacement cost, strategic value, sale value, and venture value answer different questions."
 read_time: "9"
 ---
 

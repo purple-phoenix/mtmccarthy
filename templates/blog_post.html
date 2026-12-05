@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 
 {% block title %}{{ post.title }} - Matt McCarthy{% endblock %}
+{% block document_title %}{{ post.title }}{% endblock %}
 
 {% block meta_description %}{{ post.excerpt or post.body|striptags|truncate(160) }}{% endblock %}
+{% block search_description %}{{ post.search_description or self.meta_description() }}{% endblock %}
 
 {% block og_type %}article{% endblock %}
 
