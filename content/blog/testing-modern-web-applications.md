@@ -22,7 +22,7 @@ Playwright offers several advantages over other testing tools:
 
 ## Setting Up Playwright
 
-Install Playwright in your project:
+For a Node app with a dev script that serves port 3000, install Playwright Test and its browsers:
 
 ```bash
 npm init -y
@@ -93,42 +93,38 @@ test('homepage loads correctly', async ({ page }) => {
 
 ## Testing User Interactions
 
-Test forms, buttons, and user flows:
+Test links, buttons, and user flows:
 
 ```typescript
-test('contact form submission', async ({ page }) => {
+test('contact section offers an email link', async ({ page }) => {
   await page.goto('/about#get-in-touch');
-  
-  // Fill out form
-  await page.fill('input[name="name"]', 'John Doe');
-  await page.fill('input[name="email"]', 'john@example.com');
-  await page.fill('textarea[name="message"]', 'Test message');
-  
-  // Submit form
-  await page.click('button[type="submit"]');
-  
-  // Verify success message
-  await expect(page.getByText(/thank you/i)).toBeVisible();
+
+  // The Get In Touch section links to email rather than hosting a form
+  const contact = page.locator('#get-in-touch');
+  await expect(contact.locator('a[href^="mailto:"]')).toBeVisible();
 });
 
 test('navigation between pages', async ({ page }) => {
   await page.goto('/');
-  
-  // Click projects link
-  await page.click('a[href="/projects"]');
-  
+
+  // Click the Projects link in the visible desktop navigation
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Projects', exact: true })
+    .click();
+
   // Verify we're on projects page
   await expect(page).toHaveURL(/\/projects/);
-  await expect(page.getByRole('heading', { name: /my projects/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Case Studies', exact: true })).toBeVisible();
 });
 ```
 
 ## Testing API Interactions
 
-Mock API responses for reliable testing:
+Mock API responses for reliable testing. This example assumes the page fetches /api/projects from the browser and renders its returned titles. This portfolio renders projects on the server.
 
 ```typescript
-test('projects page loads projects from API', async ({ page }) => {
+test('Fixture app loads projects from API', async ({ page }) => {
   // Intercept API request
   await page.route('**/api/projects', async route => {
     await route.fulfill({
@@ -207,23 +203,30 @@ Create reusable page objects:
 
 ```typescript
 // pages/ProjectsPage.ts
+import type { Page } from '@playwright/test';
+
 export class ProjectsPage {
   constructor(private page: Page) {}
-  
+
   async goto() {
     await this.page.goto('/projects');
   }
-  
-  async getProjectCard(title: string) {
-    return this.page.getByRole('article').filter({ hasText: title });
+
+  getProjectLink(title: string) {
+    return this.page
+      .getByRole('heading', { name: title, exact: true })
+      .getByRole('link', { name: title, exact: true });
   }
-  
+
   async clickProject(title: string) {
-    await this.getProjectCard(title).click();
+    await this.getProjectLink(title).click();
   }
 }
 
 // tests/projects.spec.ts
+import { test } from '@playwright/test';
+import { ProjectsPage } from '../pages/ProjectsPage';
+
 test('viewing project details', async ({ page }) => {
   const projectsPage = new ProjectsPage(page);
   await projectsPage.goto();
