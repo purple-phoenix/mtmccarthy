@@ -164,7 +164,7 @@ test('Fixture app loads projects from API', async ({ page }) => {
 
 ## Component Testing
 
-For React/Next.js applications, test components in isolation. Set up Playwright's experimental React component-test project before using `mount`:
+For React/Next.js applications, test components in isolation. Set up Playwright's experimental React component-test project before using `mount`. For this example, use the experimental React component runner from Playwright 1.61.0.
 
 ```typescript
 // ProjectCard.spec.tsx, run in the component-test project
@@ -265,6 +265,7 @@ In the fixture app from the API example, register the wait before the action tha
 
 ```typescript
 // Wait for API response
+await page.route('**/api/projects', route => route.fulfill({ json: [{ title: 'Test Project' }] }));
 const responsePromise = page.waitForResponse(r =>
   new URL(r.url()).pathname === '/api/projects' && r.status() === 200
 );
