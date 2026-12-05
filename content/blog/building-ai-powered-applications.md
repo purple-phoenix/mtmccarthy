@@ -25,13 +25,17 @@ This unlocks a wide range of practical use cases:
 
 ## Setting Up Your Environment
 
+Install Flask, OpenAI, Anthropic and python-dotenv in the same virtual environment. Set OPENAI_MODEL and ANTHROPIC_MODEL to text models the respective provider lists as available to your account.
+
 ```bash
-pip install openai anthropic python-dotenv
+pip install Flask openai anthropic python-dotenv
 ```
 
 ```env
 OPENAI_API_KEY=your_openai_key_here
 ANTHROPIC_API_KEY=your_anthropic_key_here
+OPENAI_MODEL=a_text_model_your_openai_account_lists
+ANTHROPIC_MODEL=a_text_model_your_anthropic_account_lists
 ```
 
 ## Integrating the OpenAI API
@@ -52,13 +56,12 @@ def chat():
     user_message = request.json.get('message')
 
     response = client.chat.completions.create(
-        model="gpt-4",
+        model=os.environ["OPENAI_MODEL"],
         messages=[
             {"role": "system", "content": "You are a helpful assistant."},
             {"role": "user", "content": user_message}
         ],
-        temperature=0.7,
-        max_tokens=500
+        max_completion_tokens=500
     )
 
     return jsonify({
@@ -67,6 +70,8 @@ def chat():
 ```
 
 ## Integrating Anthropic’s Claude API
+
+Add this route to the same app:
 
 ```python
 import anthropic
@@ -79,15 +84,17 @@ def claude_chat():
     user_message = request.json.get('message')
 
     message = anthropic_client.messages.create(
-        model="claude-3-opus-20240229",
+        model=os.environ["ANTHROPIC_MODEL"],
         max_tokens=500,
         messages=[
             {"role": "user", "content": user_message}
         ]
     )
 
+    text = "".join(block.text for block in message.content if block.type == "text")
+
     return jsonify({
-        'response': message.content[0].text
+        'response': text
     })
 ```
 
