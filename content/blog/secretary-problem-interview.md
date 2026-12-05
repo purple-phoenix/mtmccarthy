@@ -55,7 +55,7 @@ I didn't really keep in touch with them, so I don't know where he ended up. But 
 
 Funny enough, if the algorithm is "examine the first 37%," that would have been three or four people, because maybe we had capacity for 10, let's say. And he would have been the fourth or fifth. So he actually was the best candidate so far after the cutoff, which is interesting. So there's a pretty high probability that he would have been the best overall. And it turns out he's a pretty good fit.
 
-*Editor's note: With ten uniformly ordered, distinctly ranked candidates, the optimal cutoff is three and the success rate is about 39.87%. We did not estimate that probability for this hiring decision.*
+*Editor's note: With ten uniformly ordered, distinctly ranked candidates, the optimal cutoff is three and the success rate is about 39.87%. The model does not give the probability for this hiring decision.*
 
 ### You also built a visualization of this. What were you trying to show?
 
