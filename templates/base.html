@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="{% block meta_description %}{{ page_description }}{% endblock %}">
+    <meta name="description" content="{% block search_description %}{% block meta_description %}{{ page_description }}{% endblock %}{% endblock %}">
     <meta name="author" content="Matt McCarthy">
     <link rel="canonical" href="{% block canonical_url %}{{ site_url }}{{ request.path }}{% endblock %}">
     <link rel="alternate" type="application/rss+xml" title="Matt McCarthy — Blog" href="{{ site_url }}/feed.xml">
@@ -19,7 +19,7 @@
     <meta name="twitter:title" content="{{ self.title() }}">
     <meta name="twitter:description" content="{{ self.meta_description() }}">
     <meta name="twitter:image" content="{{ self.og_image() }}">
-    <title>{% block title %}Matt McCarthy{% endblock %}</title>
+    <title>{% block document_title %}{% block title %}Matt McCarthy{% endblock %}{% endblock %}</title>
     {% block structured_data %}{% endblock %}
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
