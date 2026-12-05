@@ -16,7 +16,7 @@ Exact set membership costs you storage proportional to the data you store. If yo
 
 A Bloom filter throws away the elements entirely. It keeps no copy of anything you insert. Instead it records a *fingerprint* of each element in a shared bit array. Because it never stores the elements, its size is decoupled from their size — a Bloom filter for 100 million items might be a few hundred megabytes regardless of whether the items are short integers or long URLs.
 
-The price of that compression is precision. Since many elements share the same bits, the filter can be fooled into a false "yes." The beautiful part is that you get to *dial in* exactly how often that happens.
+The price of that compression is precision. Since many elements share the same bits, the filter can be fooled into a false "yes." The beautiful part is that you get to choose dimensions for an estimated false-positive rate at the expected number of inserted keys.
 
 ## The Mechanism
 
@@ -60,13 +60,13 @@ A false positive happens when an element you *never* inserted just happens to ha
 
 Three numbers govern a Bloom filter: the bit-array size `m`, the number of inserted elements `n`, and the number of hash functions `k`. They trade off against each other in a way that has a clean closed form.
 
-After inserting `n` elements into `m` bits using `k` hash functions, the probability that any given bit is still `0` is approximately:
+After inserting `n` elements into `m` bits using `k` independent uniform hash functions, the probability that a given bit is still `0` is:
 
 ```
-P(bit is 0) ≈ (1 - 1/m)^(kn) ≈ e^(-kn/m)
+P(bit is 0) = (1 - 1/m)^(kn) ≈ exp(-kn/m)
 ```
 
-A false positive requires all `k` of a query's bits to be `1`, so the false-positive probability is approximately:
+A false positive requires all `k` of a query's bits to be `1`. The usual approximate false-positive probability for a nonmember is:
 
 ```
 p ≈ (1 - e^(-kn/m))^k
@@ -75,7 +75,7 @@ p ≈ (1 - e^(-kn/m))^k
 Two useful consequences fall out of this:
 
 - **More bits per element means fewer false positives.** Increasing `m` for a fixed `n` shrinks `p`. A common rule of thumb is that roughly 10 bits per element gives about a 1% false-positive rate.
-- **There's an optimal `k`.** Too few hash functions and each element leaves too small a fingerprint; too many and you flood the array with `1`s too quickly. Minimizing `p` gives an optimum of `k = (m/n) · ln 2`, at which point roughly half the bits are set. At 10 bits per element that's about 7 hash functions.
+- **There's an optimal `k`.** Too few hash functions and each element leaves too small a fingerprint; too many and you flood the array with `1`s too quickly. Minimizing this approximation gives `k = (m/n) · ln 2` before rounding to an integer, at which point roughly half the bits are set. At 10 bits per element that's about 7 hash functions.
 
 Note what's *not* on that list: the size of the elements. Whether you insert 8-byte integers or kilobyte-long strings, the filter's footprint depends only on `m`. That's the property that makes Bloom filters scale.
 
@@ -89,7 +89,7 @@ The visualization below is a live Bloom filter with a 32-bit array and 3 hash fu
 
 Bloom filters show up anywhere a cheap, memory-resident "definitely not" can save an expensive lookup:
 
-- **Databases and storage engines.** Databases can use Bloom filters to skip some data reads. A "definitely not present" skips the read; a positive takes the normal lookup path.
+- **Databases and storage engines.** Databases can use Bloom filters to skip some data reads. Cassandra, RocksDB and HBase can use Bloom filters to avoid lookups in files that cannot contain a key. A "definitely not present" skips the read; a positive takes the normal lookup path. Filter layouts and I/O savings depend on the engine and configuration.
 - **Caches and CDNs.** A "one-hit-wonder" filter avoids caching URLs that have only ever been requested once — the filter tracks whether a URL has been seen before, so cache space isn't wasted on content nobody re-requests. A cache-on-second-hit policy can occasionally cache a first-hit item.
 - **Web browsers and security.** Older Chrome Safe Browsing code used a Bloom filter to screen prefixes from the list of known threats. Chrome later added server-side real-time checks to Standard protection.
 - **Deduplication.** Crawlers, log pipelines, and analytics systems use them to skip already-seen items (URLs, event IDs) without storing every item exactly. A filter-only deduper may discard unseen items, so confirm positives against an exact set when missing an item matters.
