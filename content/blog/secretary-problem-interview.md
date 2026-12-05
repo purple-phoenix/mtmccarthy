@@ -23,7 +23,7 @@ audio_length: "12 min"
 
 ### How did you first get into the secretary problem?
 
-I first saw it in a Numberphile video on YouTube. They talked about it in terms of being at a concert or something, and you need to use a porta potty, and you want to check if it's clean. How many of these porta potties would you check before you committed to using one? So it was an interesting math problem: how many do I need to investigate before I start choosing?
+I first saw it in a [Numberphile video](https://www.youtube.com/watch?v=ZWib5olGbQ0) on YouTube. They talked about it in terms of being at a concert or something, and you need to use a porta potty, and you want to check if it's clean. How many of these porta potties would you check before you committed to using one? So it was an interesting math problem: how many do I need to investigate before I start choosing?
 
 That's where I was first introduced to the idea. But it came up when I started to interview candidates. We were trying to budget: how many candidates do we want to interview, and how much time do we want to spend? How many resources can we allocate to the hiring process? And based on that, when do we want to make a decision about who to hire? That's where I started to dig into this a little more, because it had real-world applications.
 
@@ -54,6 +54,8 @@ I didn't really keep in touch with them, so I don't know where he ended up. But 
 ### Where in the order did he come?
 
 Funny enough, if the algorithm is "examine the first 37%," that would have been three or four people, because maybe we had capacity for 10, let's say. And he would have been the fourth or fifth. So he actually was the best candidate so far after the cutoff, which is interesting. So there's a pretty high probability that he would have been the best overall. And it turns out he's a pretty good fit.
+
+*Editor's note: With ten uniformly ordered, distinctly ranked candidates, the optimal cutoff is three and the success rate is about 39.87%. We did not estimate that probability for this hiring decision.*
 
 ### You also built a visualization of this. What were you trying to show?
 
