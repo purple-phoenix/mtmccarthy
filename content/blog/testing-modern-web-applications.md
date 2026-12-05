@@ -85,8 +85,10 @@ test('homepage loads correctly', async ({ page }) => {
   const heading = page.getByRole('heading', { name: /Hi, I'm Matt/i });
   await expect(heading).toBeVisible();
   
-  // Check navigation links
-  const projectsLink = page.getByRole('link', { name: /projects/i });
+  // Check the navigation link (the page has other links to /projects too)
+  const projectsLink = page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Projects', exact: true });
   await expect(projectsLink).toBeVisible();
 });
 ```
