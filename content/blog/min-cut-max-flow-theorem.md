@@ -195,7 +195,7 @@ A→C and B→D are a "waist" of the network — a bottleneck that all flow must
 
 The min cut has a rich set of applications beyond the max flow ones we discussed before.
 
-**Network reliability**: In a communication network, a minimum cut identifies a low-capacity disconnecting set: links whose simultaneous failure isolates part of the network. Assess network reliability and hardening choices with the failure probabilities, overlapping failure scenarios and intervention costs.
+**Network reliability**: In a communication network, a minimum cut identifies a low-capacity disconnecting set — links whose simultaneous failure isolates part of the network. Assess network reliability and hardening choices with the failure probabilities, overlapping failure scenarios and intervention costs.
 
 **Image segmentation**: Graph-cut segmentation (used in algorithms like GrabCut) models the problem as a min cut. Pixels become nodes; edge weights encode how similar adjacent pixels are and how likely each pixel is to belong to foreground or background. The min cut separates foreground from background with minimum "cost" — maximum consistency with both smoothness and color priors. This application drove enormous interest in fast max flow algorithms in the 2000s.
 
@@ -219,7 +219,7 @@ What I find most striking about the max-flow min-cut theorem is that it's a stat
 
 This is an instance of **LP duality**. The max flow problem can be written as a linear program. The max-flow LP dual is a fractional cut relaxation with a cut attaining its optimum. Strong duality of linear programming tells you their optimal values always match. The theorem isn't just a combinatorial curiosity; it's a special case of one of the deepest results in optimization.
 
-The algorithmic consequence is just as striking. Running Edmonds-Karp doesn't just solve max flow. It leaves behind a residual graph from which one residual traversal and a scan of original edges recover a minimum cut, with no second max-flow solve. Two hard-looking problems collapse into one.
+The algorithmic consequence is just as striking. Running Edmonds-Karp doesn't just solve max flow — it leaves behind a residual graph from which one residual traversal and a scan of original edges recover a minimum cut, with no second max-flow solve. Two hard-looking problems collapse into one.
 
 The residual graph after a max flow is a certificate of optimality. The unreachability of t from s proves there's no augmenting path (max flow is optimal). The partition of nodes by reachability gives the min cut (proving the flow value can't be exceeded by any flow). Both proofs come out of the same BFS.
 

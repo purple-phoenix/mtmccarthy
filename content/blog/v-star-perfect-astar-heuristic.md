@@ -25,7 +25,7 @@ So what's at the top of that ladder?
 
 The ceiling is `h*` itself: the true optimal cost-to-go from each node. Plug it in and look at what happens. `h*` is admissible — with equality, the only heuristic that touches the ceiling everywhere. It's consistent, because true optimal costs satisfy the triangle inequality by definition: "one step to `n'`, then optimal from there" is one available route, so the optimal cost from `n` is at most that. And it's maximally informed: every other admissible heuristic sits at or below it.
 
-With `h = h*`, every node on an optimal path has `f(n) = g(n) + h*(n) = C*`, the optimal solution cost, and every node off every optimal path has `f(n) > C*`. Exact `h` gives `f = C*` on optimal paths and leaves tie-breaking to choose among them. With decent tie-breaking, A\* walks straight from start to goal, expanding one node per step. Computing exact `h` also takes work: the heuristic has to be paid for somewhere.
+With `h = h*`, every node on an optimal path has `f(n) = g(n) + h*(n) = C*`, the optimal solution cost, and every node off every optimal path has `f(n) > C*`. Exact `h` gives `f = C*` on optimal paths and leaves tie-breaking to choose among them — with decent tie-breaking, A\* walks straight from start to goal, expanding one node per step. Computing exact `h` also takes work: the heuristic has to be paid for somewhere.
 
 Here's the punchline. Reinforcement learning has a name for "the true optimal cost-to-go from each state": it's the **optimal value function**. In a deterministic undiscounted minimum-cost formulation, `V*` equals `h*`:
 
