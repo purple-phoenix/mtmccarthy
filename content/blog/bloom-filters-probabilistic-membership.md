@@ -89,8 +89,8 @@ The visualization below is a live Bloom filter with a 32-bit array and 3 hash fu
 
 Bloom filters show up anywhere a cheap, memory-resident "definitely not" can save an expensive lookup:
 
-- **Databases and storage engines.** Databases can use Bloom filters to skip some data reads. Cassandra, RocksDB and HBase can use Bloom filters to avoid lookups in files that cannot contain a key. A "definitely not present" skips the read; a positive takes the normal lookup path. Filter layouts and I/O savings depend on the engine and configuration.
-- **Caches and CDNs.** A "one-hit-wonder" filter avoids caching URLs that have only ever been requested once — the filter tracks whether a URL has been seen before, so cache space isn't wasted on content nobody re-requests. A cache-on-second-hit policy can occasionally cache a first-hit item.
+- **Databases and storage engines.** Cassandra, RocksDB and HBase can use Bloom filters to avoid lookups in files that cannot contain a key. A "definitely not present" skips the read; a positive takes the normal lookup path. Filter layouts and I/O savings depend on the engine and configuration.
+- **Caches and CDNs.** A cache-on-second-hit policy uses a Bloom filter to track which URLs it may have seen before. A false positive can admit a URL on its first request.
 - **Web browsers and security.** Older Chrome Safe Browsing code used a Bloom filter to screen prefixes from the list of known threats. Chrome later added server-side real-time checks to Standard protection.
 - **Deduplication.** Crawlers, log pipelines, and analytics systems use them to skip already-seen items (URLs, event IDs) without storing every item exactly. A filter-only deduper may discard unseen items, so confirm positives against an exact set when missing an item matters.
 - **Distributed systems.** They compactly summarize set membership to send across the network — "here's roughly what I have" — so peers can avoid transferring data the other side already holds. When skipping an item the peer actually lacks would lose data, verify positive hits.
