@@ -123,7 +123,20 @@ test('navigation between pages', async ({ page }) => {
 
 ## Testing API Interactions
 
-Mock API responses for reliable testing. This example assumes the page fetches /api/projects from the browser and renders its returned titles. This portfolio renders projects on the server.
+Mock API responses for reliable testing. This example assumes the page fetches /api/projects from the browser and renders its returned titles. This portfolio renders projects on the server. A minimal fixture page for it, served by your test app at `/projects`, looks like this:
+
+```html
+<!doctype html><title>Fixture</title><ul id="list"></ul>
+<script>
+  fetch('/api/projects').then(r => r.json()).then(projects => {
+    for (const p of projects) {
+      const li = document.createElement('li');
+      li.textContent = p.title;
+      list.append(li);
+    }
+  });
+</script>
+```
 
 ```typescript
 test('Fixture app loads projects from API', async ({ page }) => {
@@ -154,6 +167,7 @@ test('Fixture app loads projects from API', async ({ page }) => {
 For React/Next.js applications, test components in isolation. Set up Playwright's experimental React component-test project before using `mount`:
 
 ```typescript
+// ProjectCard.spec.tsx, run in the component-test project
 import { test, expect } from '@playwright/experimental-ct-react';
 import { ProjectCard } from './ProjectCard';
 
