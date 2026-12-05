@@ -23,8 +23,8 @@ AstroAI therefore treats chart generation like any other calculation-heavy featu
 1. Normalize and validate the birth details.
 2. Resolve the location needed for the calculation.
 3. Compute the chart with a deterministic ephemeris.
-4. Store the resulting placements and aspects as structured data.
-5. Generate an interpretation from that computed result.
+4. If a reading is available, generate it from the computed chart.
+5. Save the structured chart along with any reading.
 
 The public [Birth Data Promise](https://myastrologyinsights.com/promise) explains that the primary chart calculation runs on the product's own servers. It also describes the limited fallback path if that engine cannot produce a result. That is not marketing garnish. It is part of the interface contract: users should know which service does what and which data crosses each boundary.
 
@@ -51,10 +51,10 @@ Birth data is unusually identifying. A precise date, time, and place can feel in
 
 The current experience puts consent and explanation at the point where the data is requested. It links the plain-language promise alongside the full privacy policy and terms. The promise states what the product does not do, names the categories of services involved, and explains what each service receives.
 
-The shipped controls follow the same idea:
+When this post went live on 1 August, chart links already required an opt-in, but compatibility links still worked for anyone who had the link. Today the product stores new chart wheels in the database. The owner has to turn on public chart and compatibility links and can turn them off again. The share prompt explains what the link exposes. A compatibility link includes both names and the full reading, and only the owner needs to approve it.
 
-- charts and related material are private by default;
-- sharing requires a deliberate action and can be reversed;
+The product gives users other controls over their data:
+
 - users can inspect what the product remembers;
 - readings can be taken out of the product; and
 - account deletion is available with retention exceptions explained rather than buried.
@@ -77,7 +77,7 @@ Trust is not established because I intended to build a trustworthy product. It i
 
 That means testing the actual path a user follows: labels, required fields, validation errors, consent state, keyboard access, loading behavior, sharing controls, and deletion paths. It also means reviewing the exact page produced by the commit that will ship. A screenshot from a nearby branch or an old local server is not evidence of the current product.
 
-Some of this work is shipped today: deterministic chart computation, structured interpretations, plain-language data disclosures, private-by-default sharing, and user-facing data controls are all represented in the public product. Other work is continuous. Prompts need regression checks. Provider terms need re-verification. Explanations need usability feedback. Trust is a maintenance obligation, not a launch checkbox.
+Some of this work is shipped today: deterministic chart computation, structured interpretations, plain-language data disclosures, owner-controlled public links, and user-facing data controls are all represented in the public product. Other work is continuous. Prompts need regression checks. Provider terms need re-verification. Explanations need usability feedback. Trust is a maintenance obligation, not a launch checkbox.
 
 The product lesson is broader than astrology. If an AI feature handles personal inputs, split the system into parts you can prove and parts you can only evaluate. Make that split legible. Give users controls that match the promises. Then test the experience as a user would encounter it.
 
