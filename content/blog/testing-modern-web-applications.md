@@ -283,7 +283,7 @@ npx playwright test --project=firefox
 
 ## CI/CD Integration
 
-Add Playwright to your CI pipeline:
+Add Playwright to your CI pipeline. This workflow assumes a Node-based app and a committed package lockfile.
 
 ```yaml
 # .github/workflows/test.yml
@@ -293,12 +293,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '24' }
       - run: npm ci
       - run: npx playwright install --with-deps
       - run: npx playwright test
-      - uses: actions/upload-artifact@v3
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: playwright-report
