@@ -64,11 +64,12 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -m "not e2e"   # fast unit/integration tests (no network needed)
 ```
 
-The browser smoke tests need a Playwright browser installed once:
+The browser suite needs a Playwright browser and the pinned axe-core script:
 
 ```bash
 python -m playwright install chromium
-pytest -m e2e         # boots the app and checks key pages in a real browser
+npm ci
+pytest -m e2e         # smoke tests and a desktop/mobile axe audit of the sitemap
 pytest                # everything
 ```
 

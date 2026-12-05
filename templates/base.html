@@ -72,8 +72,8 @@
                     <a href="/projects" class="text-gray-700 hover:text-purple-600 transition-colors font-medium">Projects</a>
                     <a href="/resume" class="text-gray-700 hover:text-purple-600 transition-colors font-medium">Resume</a>
                 </div>
-                <button id="mobile-menu-btn" class="md:hidden text-gray-700 hover:text-purple-600">
-                    <i class="fas fa-bars text-xl"></i>
+                <button type="button" id="mobile-menu-btn" aria-label="Main menu" aria-expanded="false" aria-controls="mobile-menu" class="md:hidden text-gray-700 hover:text-purple-600">
+                    <i class="fas fa-bars text-xl" aria-hidden="true"></i>
                 </button>
             </div>
         </div>
@@ -132,14 +132,14 @@
                 <div>
                     <h4 class="text-white font-semibold mb-4">Connect</h4>
                     <div class="flex space-x-4">
-                        <a href="https://github.com/purple-phoenix" target="_blank" class="text-gray-400 hover:text-white transition-colors">
-                            <i class="fab fa-github text-2xl"></i>
+                        <a href="https://github.com/purple-phoenix" target="_blank" aria-label="GitHub" class="text-gray-400 hover:text-white transition-colors">
+                            <i class="fab fa-github text-2xl" aria-hidden="true"></i>
                         </a>
-                        <a href="https://www.linkedin.com/in/matt-mccarthy-96b64598/" target="_blank" class="text-gray-400 hover:text-white transition-colors">
-                            <i class="fab fa-linkedin text-2xl"></i>
+                        <a href="https://www.linkedin.com/in/matt-mccarthy-96b64598/" target="_blank" aria-label="LinkedIn" class="text-gray-400 hover:text-white transition-colors">
+                            <i class="fab fa-linkedin text-2xl" aria-hidden="true"></i>
                         </a>
-                        <a href="mailto:matttmccarthy66@gmail.com" class="text-gray-400 hover:text-white transition-colors">
-                            <i class="fas fa-envelope text-2xl"></i>
+                        <a href="mailto:matttmccarthy66@gmail.com" aria-label="Email" class="text-gray-400 hover:text-white transition-colors">
+                            <i class="fas fa-envelope text-2xl" aria-hidden="true"></i>
                         </a>
                     </div>
                 </div>
@@ -157,7 +157,8 @@
         // Mobile menu toggle
         document.getElementById('mobile-menu-btn')?.addEventListener('click', function() {
             const menu = document.getElementById('mobile-menu');
-            menu.classList.toggle('hidden');
+            const isHidden = menu.classList.toggle('hidden');
+            this.setAttribute('aria-expanded', String(!isHidden));
         });
     </script>
     {% block extra_scripts %}{% endblock %}
