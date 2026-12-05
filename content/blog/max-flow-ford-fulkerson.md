@@ -83,7 +83,7 @@ def edmonds_karp(graph, source, sink):
         graph: dict of dicts, graph[u][v] = residual capacity from u to v.
                Modify this in place — it becomes the residual graph after the
                algorithm finishes. Both forward and reverse edges must exist
-               (initialize reverse edges to 0).
+               (initialize missing reverse edges to 0).
         source: source node label
         sink:   sink node label
 
@@ -147,7 +147,7 @@ A few things worth noting about this implementation:
 
 **The graph is modified in place.** After `edmonds_karp` returns, `graph[u][v]` holds the *remaining* residual capacity, not the original capacity. This is intentional — the residual graph after completion is exactly what you need to find the minimum cut (more on that shortly).
 
-**Reverse edges start at zero.** Every edge (u, v) needs a reverse slot `graph[v][u]`, where backward flow will accumulate. If you build a sparse dictionary, create it with `graph[v].setdefault(u, 0)` so that an existing opposite arc v→u keeps its capacity instead of being overwritten with zero.
+**Missing reverse edges start at zero.** Every edge (u, v) needs a reverse slot `graph[v][u]`, where backward flow will accumulate. If you build a sparse dictionary, create it with `graph[v].setdefault(u, 0)` so that an existing opposite arc v→u keeps its capacity instead of being overwritten with zero.
 
 **BFS stops early.** Once we reach the sink, we return immediately. We only need one path per iteration.
 
