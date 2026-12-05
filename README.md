@@ -78,6 +78,12 @@ is mocked in the unit tests, and the smoke tests stub CDN requests. CI
 (`.github/workflows/ci.yml`) runs both suites on every pull request and on
 pushes to `main`.
 
+The axe audit checks initial page states at mobile and desktop widths and fails
+on serious or critical findings. The offline run covers the chess empty state
+and blocks third-party resources. The test lists existing visualization findings
+by page, rule, and element. Hover and focus colors and post-interaction
+visualization states are outside this audit.
+
 ## Project Structure
 
 ```

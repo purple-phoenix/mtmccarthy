@@ -19,7 +19,7 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 
 ## Testing
 
-- `pip install -r requirements.txt -r requirements-dev.txt`, then `pytest -m "not e2e"` for the fast suite; `python -m playwright install chromium` once, then `pytest -m e2e` for the browser smoke tests. CI (`.github/workflows/ci.yml`) runs both on PRs and pushes to main.
+- `pip install -r requirements.txt -r requirements-dev.txt`, then `pytest -m "not e2e"` for the fast suite. Before `pytest -m e2e`, run `python -m playwright install chromium` and `npm ci` to install the browser and pinned axe-core script. CI (`.github/workflows/ci.yml`) runs both suites on PRs and pushes to main.
 - Tests must stay offline: an autouse fixture in `tests/conftest.py` patches `requests.get` to raise, so chess tests monkeypatch `app.requests` per-test with fakes; the Playwright suite stubs all non-localhost requests (CDNs) with empty bodies keyed by resource type.
 - `tests/conftest.py` sets `SECRET_KEY` before importing `app` and resets `_post_cache`/`_games_cache` around every test; blog tests point `app.BLOG_DIR` at a tmp dir and control mtimes with `os.utime` (never sleep for cache invalidation).
 - `tests/test_static_refs.py` fails on any template/front-matter/projects.json reference to a file missing under `static/` — add the asset before referencing it.
