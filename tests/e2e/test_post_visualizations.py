@@ -90,6 +90,10 @@ def test_bloom_filter_false_positive_search_on_an_empty_or_sparse_filter(offline
     expect(viz.get_by_text('No items yet', exact=False)).to_be_visible()
     find.click()
     expect(hint).to_be_visible()
+
+    viz.get_by_role('button', name='↺ Reset').click()
+    expect(hint).to_have_count(0)
+    expect(viz.get_by_text('0/32', exact=True)).to_be_visible()
     assert errors == []
 
 
@@ -232,12 +236,19 @@ def test_exam_scheduling_stepper_assigns_all_four_exams(offline_page, app_server
 
 def test_astar_new_heuristic_mid_run_replaces_the_old_run(offline_page, app_server):
     page, errors = offline_page
+    # The animation is a 35 ms interval, so with real time the Manhattan run
+    # could finish before the second click lands. Freeze the page clock while
+    # switching, then let both runs' worth of time pass.
+    page.clock.install()
     open_post(page, app_server, 'v-star-perfect-astar-heuristic')
+    page.clock.pause_at(page.evaluate('Date.now()') + 1000)
     viz = page.locator('#astar-heuristic-viz')
 
     expect(viz.get_by_text('Pick a heuristic to run A* on the maze.', exact=False)).to_be_visible()
     viz.get_by_role('button', name='h = Manhattan', exact=True).click()
+    page.clock.run_for(200)
     viz.get_by_role('button', name='h = V* (perfect)', exact=True).click()
+    page.clock.run_for(5000)
 
     expect(viz.get_by_text('h = V* (perfect) 17 expanded', exact=True)).to_be_visible()
     # The interrupted Manhattan run never finished, so it records no count.
