@@ -33,7 +33,7 @@ Here's the punchline. Reinforcement learning has a name for "the true optimal co
 V*(s) = cost-to-go from state s under the optimal policy = h*(s)
 ```
 
-Most RL texts maximize reward instead of minimizing cost. With rewards equal to negative costs, the sign flips:
+Most RL texts maximize reward instead of minimizing cost. In the same deterministic undiscounted setting, with rewards equal to negative costs, the sign flips:
 
 ```
 h*(n) = −V*(n)
@@ -47,7 +47,7 @@ Which means **learning a heuristic and learning a value function are the same pr
 
 The interactive grid below makes the informedness ladder concrete. Same maze, same A\* implementation, three heuristics: `h = 0` (Dijkstra — the flood fill), Manhattan distance (admissible, but blind to walls — it gets lured into the pocket), and `h = V*` (the exact cost-to-go, computed by solving the maze from the goal backwards). With `V*`, watch A\* expand only nodes on optimal paths, with tie-breaking choosing among them.
 
-The `V*` demo is admittedly a party trick: computing exact cost-to-go for every cell means solving the whole problem backwards first, which is precisely why nobody hands A\* the perfect heuristic in practice. The point is what it shows — search effort shrinks as your `h` closes the gap to `V*`. For consistent heuristics, raising `h` toward `V*` can only shrink the set of nodes A\* must expand.
+The `V*` demo is admittedly a party trick: computing exact cost-to-go for every cell means solving the whole problem backwards first, which is precisely why nobody hands A\* the perfect heuristic in practice.
 
 ## When there's no geometry to lean on
 
@@ -55,7 +55,7 @@ Straight-line and Manhattan distance work because those graphs are embedded in a
 
 **1. Supervised learning.** Run a classical solver (Dijkstra, A\*) on many small instances to generate ground-truth `h*` labels, then train a network `ĥ_θ(n) ≈ h*(n)` from node features. Simplest option, works well when optimal labels are cheap to generate. The catch: nothing about regression preserves admissibility, so the optimality guarantee is gone the moment you swap in the learned function.
 
-**2. Reinforcement learning.** Frame the search as an MDP and learn `V_θ(s)` directly via TD-learning, Q-learning, or policy gradients — the learned value function serves as the heuristic (negated if rewards are negative costs), no relabeling needed. This is the right tool when the state space is too large to solve exactly, because it needs no labeled optima — just a reward signal and exploration. AlphaZero's value network is this idea applied to game trees.
+**2. Reinforcement learning.** Frame the search as an MDP and learn `V_θ(s)` directly via TD-learning, Q-learning, or policy gradients, with no relabeling needed. In a deterministic undiscounted shortest-path MDP, a learned cost-to-go can serve as the heuristic. Negate it if rewards are negative costs. This is the right tool when the state space is too large to solve exactly, because it needs no labeled optima — just a reward signal and exploration. AlphaZero's value network is this idea applied to game trees.
 
 **3. End-to-end.** Differentiate through the search algorithm itself, so the training signal reaches the network through the search. [Neural A\*](https://arxiv.org/abs/2009.07476) (Yonetani et al., ICML 2021) trains an encoder to produce a guidance map for differentiable search. Its supervised loss compares the search history with demonstration paths.
 
