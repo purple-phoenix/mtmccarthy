@@ -10,44 +10,44 @@ In my [learned search roadmap](/blog/learned-search-self-study-roadmap) I claime
 
 ## What a heuristic buys you
 
-When a human looks at a 2D map, they get a bird's-eye view: without tracing any roads, they can spot the rough direction of the goal. That intuition is exactly what the straight-line-distance heuristic gives A\*. It's worth being precise about what's happening there, because it's commonly misdescribed. Dijkstra's algorithm and BFS aren't *blind* — they have the entire graph in hand, every node and every edge. What they lack is a heuristic, so they expand outward uniformly in every direction, like a flood fill. The bird's-eye advantage isn't extra information about the graph. It's a *heuristic*: a cheap estimate of remaining cost that lets the search order its work.
+When a human looks at a 2D map, they get a bird's-eye view: without tracing any roads, they can spot the rough direction of the goal. That intuition is exactly what the straight-line-distance heuristic gives A\*. It's worth being precise about what's happening there, because it's commonly misdescribed. Dijkstra's algorithm and BFS aren't *blind* — they have the entire graph in hand, every node and every edge. What they lack is a heuristic, so they expand outward in every direction, like a flood fill. A\* with `h = 0` orders nodes by accumulated path cost, as Dijkstra does. It agrees with BFS's depth ordering for equal positive edge costs. The bird's-eye advantage isn't extra information about the graph. It's a *heuristic*: a cheap estimate of remaining cost that lets the search order its work.
 
 A\* formalizes this. It expands nodes in order of `f(n) = g(n) + h(n)`, where `g(n)` is the known cost from the start to `n` and `h(n)` estimates the cost from `n` to the goal. Two properties of `h` do all the work in the classical theory:
 
 - **Admissibility**: `h(n) ≤ h*(n)` for every node, where `h*(n)` is the *true* optimal cost-to-go. An admissible heuristic never overestimates, and it's the hypothesis of the classical theorem: A\* with an admissible heuristic returns an optimal path.
-- **Consistency**: `h(n) ≤ c(n, n') + h(n')` for every edge — a triangle inequality. Consistency implies admissibility and guarantees A\* never needs to re-expand a node.
+- **Consistency**: `h(n) ≤ c(n, n') + h(n')` for every edge — a triangle inequality. With `h(goal) = 0`, consistency implies admissibility, and it guarantees A\* never needs to re-expand a node. An admissible but inconsistent heuristic can require reopening nodes to preserve optimality.
 
-And there's a third idea that gets less airtime than it deserves: **informedness**. Among admissible heuristics, bigger is better. If `h₁(n) ≥ h₂(n)` everywhere (both admissible), then A\* with `h₁` expands no more nodes than A\* with `h₂`. The heuristic `h = 0` is admissible — that's just Dijkstra — but it's maximally uninformed. The entire game of heuristic design is pushing `h` up toward `h*` without crossing it.
+And there's a third idea that gets less airtime than it deserves: **informedness**. Among admissible heuristics, bigger is better. If `h₁(n) ≥ h₂(n)` everywhere (both admissible), then every node A\* must expand with `h₁` (those with `f` below the optimal cost `C*`) is also expanded with `h₂`; nodes tied at `f = C*` depend on tie-breaking. The heuristic `h = 0` is admissible — that's just Dijkstra — but it's maximally uninformed. The entire game of heuristic design is pushing `h` up toward `h*` without crossing it.
 
 So what's at the top of that ladder?
 
 ## The perfect heuristic already has a name
 
-The ceiling is `h*` itself: the true optimal cost-to-go from each node. Plug it in and look at what happens. `h*` is admissible — with equality, the only heuristic that touches the ceiling everywhere. It's consistent, because true optimal costs satisfy the triangle inequality by definition: the optimal cost from `n` can't beat "one step to `n'`, then optimal from there." And it's maximally informed: every other admissible heuristic sits at or below it.
+The ceiling is `h*` itself: the true optimal cost-to-go from each node. Plug it in and look at what happens. `h*` is admissible — with equality, the only heuristic that touches the ceiling everywhere. It's consistent, because true optimal costs satisfy the triangle inequality by definition: "one step to `n'`, then optimal from there" is one available route, so the optimal cost from `n` is at most that. And it's maximally informed: every other admissible heuristic sits at or below it.
 
-With `h = h*`, every node on an optimal path has `f(n) = g(n) + h*(n) = C*`, the optimal solution cost, and every node off every optimal path has `f(n) > C*`. A\* never expands a node with `f` above `C*`, so it expands *only* nodes on optimal paths — with decent tie-breaking, it walks straight from start to goal, expanding one node per step. Zero search. The heuristic already did all the work.
+With `h = h*`, every node on an optimal path has `f(n) = g(n) + h*(n) = C*`, the optimal solution cost, and every node off every optimal path has `f(n) > C*`. Exact `h` gives `f = C*` on optimal paths and leaves tie-breaking to choose among them — with decent tie-breaking, A\* walks straight from start to goal, expanding one node per step. Computing exact `h` also takes work: the heuristic has to be paid for somewhere.
 
-Here's the punchline. Reinforcement learning has a name for "the true optimal cost-to-go from each state": it's the **optimal value function**,
-
-```
-V*(s) = expected cost-to-go from state s under the optimal policy
-```
-
-In a deterministic shortest-path problem the expectation collapses and this is exactly `h*`:
+Here's the punchline. Reinforcement learning has a name for "the true optimal cost-to-go from each state": it's the **optimal value function**. In a deterministic undiscounted minimum-cost formulation, `V*` equals `h*`:
 
 ```
-h*(n) = V*(n)
+V*(s) = cost-to-go from state s under the optimal policy = h*(s)
 ```
 
-Not analogous. Not "related in spirit." The same function, wearing different notation in different textbooks. The AI-search literature calls it the perfect heuristic and treats it as an unreachable ideal to approximate by hand — relax the problem, take a max over pattern databases, and so on. The RL literature calls it the optimal value function and treats it as the thing to *learn* — that's what value iteration, TD-learning, and Q-learning are all converging toward.
+Most RL texts maximize reward instead of minimizing cost. With rewards equal to negative costs, the sign flips:
 
-Which means **learning a heuristic and learning a value function are the same problem viewed from two angles.** A hand-designed heuristic like Manhattan distance is a closed-form lower bound on `V*`. A learned heuristic is a function approximator `ĥ_θ(n) ≈ V*(n)`. Once you see this, a lot of otherwise-separate literature snaps into one picture — AlphaZero's value network, for instance, is doing for game-tree search exactly what a learned heuristic does for A\*.
+```
+h*(n) = −V*(n)
+```
+
+Not analogous. Not "related in spirit." The same function, wearing different notation in different textbooks. The AI-search literature calls it the perfect heuristic and treats it as an unreachable ideal to approximate by hand — relax the problem, take a max over pattern databases, and so on. The RL literature calls it the optimal value function and treats it as the thing to *learn* — value iteration and Q-learning target it under their convergence conditions, while TD prediction estimates the value of the policy being followed.
+
+Which means **learning a heuristic and learning a value function are the same problem viewed from two angles.** A hand-designed heuristic like Manhattan distance is a closed-form lower bound on `V*`. A learned heuristic is a function approximator `ĥ_θ(n) ≈ V*(n)`. Once you see this, a lot of otherwise-separate literature snaps into one picture — AlphaZero's value network, for instance, plays an analogous role in game-tree search, though it estimates game outcomes rather than path costs.
 
 ## Watch the identity work
 
-The interactive grid below makes the informedness ladder concrete. Same maze, same A\* implementation, three heuristics: `h = 0` (Dijkstra — the flood fill), Manhattan distance (admissible, but blind to walls — it gets lured into the pocket), and `h = V*` (the exact cost-to-go, computed by solving the maze from the goal backwards). With `V*`, watch A\* expand only the nodes on the optimal path — the "zero search" behavior the theory promises.
+The interactive grid below makes the informedness ladder concrete. Same maze, same A\* implementation, three heuristics: `h = 0` (Dijkstra — the flood fill), Manhattan distance (admissible, but blind to walls — it gets lured into the pocket), and `h = V*` (the exact cost-to-go, computed by solving the maze from the goal backwards). With `V*`, watch A\* expand only nodes on optimal paths, with tie-breaking choosing among them.
 
-The `V*` demo is admittedly a party trick: computing exact cost-to-go for every cell means solving the whole problem backwards first, which is precisely why nobody hands A\* the perfect heuristic in practice. The point is what it shows — search effort is exactly the gap between your `h` and `V*`. Every improvement in the heuristic is a refund on search.
+The `V*` demo is admittedly a party trick: computing exact cost-to-go for every cell means solving the whole problem backwards first, which is precisely why nobody hands A\* the perfect heuristic in practice. The point is what it shows — search effort shrinks as your `h` closes the gap to `V*`. Every improvement in the heuristic is a refund on search.
 
 ## When there's no geometry to lean on
 
@@ -71,9 +71,9 @@ Choosing between them comes down to three questions:
 
 The classical guarantees don't survive the trip for free, and the failure modes are worth naming:
 
-- **Admissibility is not preserved by learning.** A regression model fit to `h*` will overestimate on roughly half its errors, and a single overestimate can break A\*'s optimality guarantee — the proof requires `h(n) ≤ h*(n)` pointwise, not on average. Some papers add explicit admissibility constraints or one-sided losses; many just accept suboptimal solutions and report how close they get. Know which trade you're making.
+- **Admissibility is not preserved by learning.** An unconstrained regressor can overestimate the true cost-to-go, invalidating the admissibility guarantee: a single overestimate can break A\*'s optimality guarantee — the proof requires `h(n) ≤ h*(n)` pointwise, not on average. Some papers add explicit admissibility constraints or one-sided losses; many just accept suboptimal solutions and report how close they get. Know which trade you're making.
 - **Distribution shift.** A heuristic trained on one distribution of graphs can fail quietly on another — the network learned statistics of the training mazes, not the concept of distance. Generalization across instance sizes and distributions is an open research area.
-- **Architecture matters for abstract graphs.** For non-geometric state spaces, graph neural networks are the dominant choice, because they're permutation-equivariant and compute from local neighborhood structure — the same invariances the true `V*` has.
+- **Architecture matters for abstract graphs.** For non-geometric state spaces, graph neural networks are a common choice, because they're permutation-equivariant, as the true `V*` is. They compute from local neighborhoods, though, and a few hops of message passing can miss a distant goal or bottleneck.
 
 ## Where to go deeper
 
