@@ -25,7 +25,7 @@ This unlocks a wide range of practical use cases:
 
 ## Setting Up Your Environment
 
-Install Flask, OpenAI, Anthropic and python-dotenv in the same virtual environment. Set OPENAI_MODEL and ANTHROPIC_MODEL to text models the respective provider lists as available to your account.
+Install Flask, OpenAI, Anthropic and python-dotenv in the same virtual environment. Set OPENAI_MODEL to a model your OpenAI account lists as available for Chat Completions with a system message, and ANTHROPIC_MODEL to a Claude model your Anthropic account lists as available for the Messages API.
 
 ```bash
 pip install Flask openai anthropic python-dotenv
