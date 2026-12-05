@@ -30,7 +30,7 @@ This architecture allows LSTMs to maintain long-term memory while selectively up
 
 ## Building an LSTM Model with TensorFlow/Keras
 
-Here's a complete example for stock price prediction:
+Here's an example for stock price prediction. Choose chronological training, validation and test target boundaries first. Fit the scaler only on observations through the last training target. Apply that scaler to all later observations when constructing lookback windows.
 
 ```python
 import numpy as np
@@ -41,30 +41,35 @@ from tensorflow.keras.callbacks import EarlyStopping
 from sklearn.preprocessing import MinMaxScaler
 
 class PricePredictor:
-    def __init__(self, sequence_length=60, n_features=1):
+    def __init__(self, sequence_length=60):
         self.sequence_length = sequence_length
-        self.n_features = n_features
+        self.n_features = 1  # one input feature: the price series itself
         self.scaler = MinMaxScaler()
         self.model = None
-    
+
     def prepare_data(self, data, train_size=0.7, val_size=0.15):
         """Prepare time series data for LSTM training"""
-        # Normalize data
-        scaled_data = self.scaler.fit_transform(data.values.reshape(-1, 1))
-        
+        values = data.values.reshape(-1, 1)
+
+        # Choose chronological split boundaries on the windows first
+        n_windows = len(values) - self.sequence_length
+        train_end = int(n_windows * train_size)
+        val_end = train_end + int(n_windows * val_size)
+
+        # Fit the scaler only on observations up to the last training target,
+        # then transform the full series once
+        self.scaler.fit(values[:self.sequence_length + train_end])
+        scaled_data = self.scaler.transform(values)
+
         # Create sequences
         X, y = [], []
         for i in range(self.sequence_length, len(scaled_data)):
             X.append(scaled_data[i-self.sequence_length:i, 0])
             y.append(scaled_data[i, 0])
-        
+
         X, y = np.array(X), np.array(y)
         X = X.reshape((X.shape[0], X.shape[1], self.n_features))
-        
-        # Split data
-        train_end = int(len(X) * train_size)
-        val_end = train_end + int(len(X) * val_size)
-        
+
         X_train, y_train = X[:train_end], y[:train_end]
         X_val, y_val = X[train_end:val_end], y[train_end:val_end]
         X_test, y_test = X[val_end:], y[val_end:]
@@ -131,6 +136,10 @@ class PricePredictor:
         """Make predictions and inverse transform"""
         predictions = self.model.predict(X)
         return self.scaler.inverse_transform(predictions)
+
+    def inverse_targets(self, y):
+        """Return scaled targets in original units, matching predict()"""
+        return self.scaler.inverse_transform(y.reshape(-1, 1))
 ```
 
 ## Key Design Decisions
@@ -195,7 +204,7 @@ lr_scheduler = ReduceLROnPlateau(
 
 ## Evaluation Metrics
 
-For time series prediction, use appropriate metrics:
+For time series prediction, use appropriate metrics. Evaluate the predictions and targets in the same units, and use MAE or RMSE when zero targets make percentage error undefined:
 
 ```python
 from sklearn.metrics import mean_squared_error, mean_absolute_error
@@ -204,16 +213,24 @@ def evaluate_predictions(y_true, y_pred):
     mse = mean_squared_error(y_true, y_pred)
     mae = mean_absolute_error(y_true, y_pred)
     rmse = np.sqrt(mse)
-    
-    # Mean Absolute Percentage Error
-    mape = np.mean(np.abs((y_true - y_pred) / y_true)) * 100
-    
-    return {
-        'MSE': mse,
-        'MAE': mae,
-        'RMSE': rmse,
-        'MAPE': f'{mape:.2f}%'
-    }
+
+    metrics = {'MSE': mse, 'MAE': mae, 'RMSE': rmse}
+
+    # Mean Absolute Percentage Error is undefined when any target is zero
+    if np.all(y_true != 0):
+        mape = np.mean(np.abs((y_true - y_pred) / y_true)) * 100
+        metrics['MAPE'] = f'{mape:.2f}%'
+
+    return metrics
+
+# prices: a pandas Series of closing prices in date order
+predictor = PricePredictor(sequence_length=60)
+(X_train, y_train), (X_val, y_val), (X_test, y_test) = predictor.prepare_data(prices)
+predictor.build_model()
+predictor.train(X_train, y_train, X_val, y_val)
+
+# Compare in original units: predict() inverse-transforms, so do the same to y_test
+metrics = evaluate_predictions(predictor.inverse_targets(y_test), predictor.predict(X_test))
 ```
 
 ## Common Pitfalls and Solutions
@@ -222,7 +239,7 @@ def evaluate_predictions(y_true, y_pred):
 
 **Problem**: Using future data to predict past values
 
-**Solution**: Ensure proper temporal splitting—never shuffle time series data randomly.
+**Solution**: Ensure proper temporal splitting—never shuffle time series data randomly. Choose the split boundaries first and fit the scaler only on observations through the last training target, so held-out values cannot change how the training data is scaled.
 
 ### 2. Overfitting
 
