@@ -57,7 +57,7 @@ Straight-line and Manhattan distance work because those graphs are embedded in a
 
 **2. Reinforcement learning.** Frame the search as an MDP and learn `V_θ(s)` directly via TD-learning, Q-learning, or policy gradients — the learned value function *is* the heuristic, no relabeling needed. This is the right tool when the state space is too large to solve exactly, because it needs no labeled optima — just a reward signal and exploration. AlphaZero's value network is this idea applied to game trees.
 
-**3. Self-supervised / end-to-end.** Differentiate through the search algorithm itself and train `ĥ_θ` to minimize *search-tree size* directly, using the search outcome as the supervisory signal. [Neural A\*](https://arxiv.org/abs/2009.07476) (Yonetani et al., ICML 2021) is the canonical example. This family optimizes the thing you actually care about — total search effort — rather than prediction accuracy as a proxy for it.
+**3. End-to-end.** Differentiate through the search algorithm itself, so the training signal reaches the network through the search. [Neural A\*](https://arxiv.org/abs/2009.07476) (Yonetani et al., ICML 2021) trains an encoder to produce a guidance map for differentiable search. Its supervised loss compares the search history with demonstration paths.
 
 Choosing between them comes down to three questions:
 
