@@ -223,6 +223,12 @@ def evaluate_predictions(y_true, y_pred):
 
     return metrics
 
+# prices: a pandas Series of closing prices in date order
+predictor = PricePredictor(sequence_length=60)
+(X_train, y_train), (X_val, y_val), (X_test, y_test) = predictor.prepare_data(prices)
+predictor.build_model()
+predictor.train(X_train, y_train, X_val, y_val)
+
 # Compare in original units: predict() inverse-transforms, so do the same to y_test
 metrics = evaluate_predictions(predictor.inverse_targets(y_test), predictor.predict(X_test))
 ```
