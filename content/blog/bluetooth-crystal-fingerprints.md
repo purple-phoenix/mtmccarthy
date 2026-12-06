@@ -4,6 +4,7 @@ date: "2026-11-28"
 category: "Security"
 excerpt: "Phones change their Bluetooth address every few minutes so they are harder to follow. The radio sending it keeps the same tiny manufacturing flaws the whole time. Here's what a UC San Diego study found when it tried to track phones that way, and how you evaluate a tracker when nobody can give you labels."
 read_time: "10"
+search_description: "Phones change their Bluetooth address every few minutes so they are harder to follow."
 ---
 
 Your phone changes its Bluetooth Low Energy address every ten to fifteen minutes. That is a deliberate privacy feature: if the name on the packets keeps changing, a listener cannot follow one device around a building by its address alone.
