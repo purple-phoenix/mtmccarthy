@@ -80,7 +80,7 @@
                         <i class="fab fa-github mr-2"></i><span>Code</span>
                     </a>
                     {% elif project.repo_visibility in ['private', 'local'] %}
-                    <span class="flex items-center text-gray-400 text-sm"><i class="fas fa-lock mr-2"></i>{{ 'Private repo' if project.repo_visibility == 'private' else 'Unpublished' }}</span>
+                    <span class="flex items-center text-gray-500 text-sm"><i class="fas fa-lock mr-2"></i>{{ 'Private repo' if project.repo_visibility == 'private' else 'Unpublished' }}</span>
                     {% endif %}
                     {% if project.demo_url %}
                     <a href="{{ project.demo_url }}" target="_blank" rel="noopener" class="flex items-center text-gray-600 hover:text-purple-600 transition-colors">
@@ -115,7 +115,7 @@
             {% for project in other_projects %}
             <div class="bg-white rounded-xl shadow-lg overflow-hidden hover-lift border border-gray-100">
                 {% if project.slug %}
-                <a href="/projects/{{ project.slug }}" class="block cursor-pointer">
+                <a href="/projects/{{ project.slug }}" aria-label="{{ project.title }}" class="block cursor-pointer">
                 {% endif %}
                 <div class="h-48 bg-gradient-to-br from-purple-400 via-blue-500 to-indigo-600 relative">
                     {% if project.image_url %}

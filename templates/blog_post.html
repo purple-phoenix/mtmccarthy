@@ -226,3 +226,24 @@
 </section>
 {% endblock %}
 
+{% block extra_scripts %}
+<script>
+    // Only code blocks with clipped lines need a keyboard stop.
+    const codeBlocks = document.querySelectorAll('.blog-content pre:not([tabindex])');
+    function updateCodeBlockFocus(block) {
+        if (block.scrollWidth > block.clientWidth) {
+            block.tabIndex = 0;
+        } else {
+            block.removeAttribute('tabindex');
+        }
+    }
+    const codeBlockObserver = new ResizeObserver(entries => {
+        entries.forEach(({target}) => updateCodeBlockFocus(target));
+    });
+    codeBlocks.forEach(block => {
+        updateCodeBlockFocus(block);
+        codeBlockObserver.observe(block);
+    });
+</script>
+{% endblock %}
+

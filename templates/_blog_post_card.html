@@ -1,6 +1,6 @@
 {# Shared blog post card; expects `post` in context (used by blog.html and blog_category.html) #}
 <article class="bg-white rounded-xl shadow-lg overflow-hidden hover-lift border border-gray-100">
-    <a href="/blog/{{ post.slug }}" class="block cursor-pointer">
+    <a href="/blog/{{ post.slug }}" aria-label="{{ post.title }}" class="block cursor-pointer">
     <div class="h-48 bg-gradient-to-br from-purple-400 to-blue-500 relative overflow-hidden">
         {% if post.image_url %}
         <img src="{{ post.image_url }}" alt="{{ post.title }}" class="w-full h-full object-cover" onerror="this.style.display='none'">
