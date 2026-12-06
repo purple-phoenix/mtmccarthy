@@ -138,7 +138,9 @@ from A to Z, using the filename without `.md` as the slug.
 
 The `category` gives the post a filterable category page at `/blog/category/<slug>` (the slug is derived automatically from the name, e.g. `AI & Machine Learning` → `ai-machine-learning`) — categories come entirely from post front matter, so there is no separate list to maintain.
 
-You can also add an optional `image_url` for a hero image — only if it points at a real file under `static/images/` (posts without one render fine without an image). The `excerpt` doubles as the post's meta description, social-share (OG/Twitter) description, and RSS summary; a non-SVG `image_url` also becomes the post's social-share image.
+The search meta description uses `search_description` when provided and falls back to `excerpt`. If a new post's excerpt exceeds 160 characters, provide an override of 160 characters or fewer using complete sentences from the excerpt. If no complete sentence fits, edit the excerpt to include a shorter summary sentence. The sitemap description test enforces the limit. Social-share (Open Graph and Twitter) descriptions and the RSS summary use the full excerpt.
+
+An optional `image_url` supplies a hero image and must point to a real file under `static/images/`. A non-SVG hero image also becomes the post's social-share image.
 
 ### Adding Projects
 
@@ -165,6 +167,8 @@ Edit `content/projects.json` to add or modify projects:
 ```
 
 The `slug` creates the detail page at `/projects/<slug>`. Link fields are optional, including `github_url`, `demo_url`, `paper_url`, and `blog_url`; omit any that are not public. If provided, `image_url` must point to a real file under `static/images/`.
+
+The search meta description uses `search_description` when provided and falls back to `description`. If a new project's description exceeds 160 characters, provide an override of 160 characters or fewer using complete sentences from the description. If no complete sentence fits, edit the description to include a shorter summary sentence. The sitemap description test enforces the limit. Social-share descriptions use the full project description.
 
 `repo_visibility` (`public`, `private`, or `local`) records whether the code can be linked: `github_url` is only allowed when it is `public` (check with `gh repo view <owner/repo> --json visibility`). `related` is an optional list of other project slugs shown at the bottom of the detail page.
 

@@ -4,6 +4,7 @@ date: "2026-04-04"
 category: "Algorithms"
 excerpt: "How do you assign exams to rooms and proctors simultaneously? Build a flow network, run Edmonds-Karp, and read off the assignments — or discover exactly why it's impossible."
 read_time: "15"
+search_description: "How do you assign exams to rooms and proctors simultaneously?"
 ---
 
 It's finals week. You're the department coordinator, and you have 20 exams to schedule. There are 15 rooms available and 6 proctors on duty. Suppose each room is available for one entire exam and each exam needs one room and one proctor. Each proctor can monitor up to 5 exams. With 20 exams and 15 rooms, five room assignments are already impossible. How do you check a schedule like this systematically, and see where it falls short?
