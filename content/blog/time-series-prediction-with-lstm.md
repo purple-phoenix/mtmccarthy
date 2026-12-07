@@ -37,7 +37,7 @@ import numpy as np
 import pandas as pd
 from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import LSTM, Dense, Dropout, LayerNormalization
-from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau
+from tensorflow.keras.callbacks import EarlyStopping
 from sklearn.preprocessing import MinMaxScaler
 
 class PricePredictor:
@@ -113,26 +113,20 @@ class PricePredictor:
         return model
     
     def train(self, X_train, y_train, X_val, y_val, epochs=100, batch_size=32):
-        """Train with early stopping and a learning rate reduction on plateaus."""
+        """Train the model with early stopping"""
         early_stopping = EarlyStopping(
             monitor='val_loss',
             patience=10,
             restore_best_weights=True,
             verbose=1
         )
-        lr_scheduler = ReduceLROnPlateau(
-            monitor='val_loss',
-            factor=0.5,
-            patience=5,
-            min_lr=1e-7
-        )
-
+        
         history = self.model.fit(
             X_train, y_train,
             validation_data=(X_val, y_val),
             epochs=epochs,
             batch_size=batch_size,
-            callbacks=[early_stopping, lr_scheduler],
+            callbacks=[early_stopping],
             verbose=1
         )
         
@@ -195,7 +189,29 @@ early_stopping = EarlyStopping(
 
 ### Learning Rate Scheduling
 
-The training example passes `ReduceLROnPlateau` to `model.fit()` alongside `EarlyStopping`. If validation loss plateaus for five epochs, the scheduler halves the learning rate, down to a floor of `1e-7`.
+Adjust learning rate during training:
+
+In `PricePredictor.train()`, use this block in place of the existing `model.fit()` call.
+
+```python
+from tensorflow.keras.callbacks import ReduceLROnPlateau
+
+lr_scheduler = ReduceLROnPlateau(
+    monitor='val_loss',
+    factor=0.5,
+    patience=5,
+    min_lr=1e-7
+)
+
+history = self.model.fit(
+    X_train, y_train,
+    validation_data=(X_val, y_val),
+    epochs=epochs,
+    batch_size=batch_size,
+    callbacks=[early_stopping, lr_scheduler],
+    verbose=1
+)
+```
 
 ## Evaluation Metrics
 
