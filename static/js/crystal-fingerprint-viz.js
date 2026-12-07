@@ -8,8 +8,8 @@
 // address is involved. Because the room is simulated we know which links are
 // right, which a real receiver never can. The viz shows both sides:
 //   - how many true address changes the threshold links
-//   - how many pairs of addresses heard at the same time (which must be two
-//     transmitters, the "free negatives") fall inside the threshold by chance
+//   - how many pairs of addresses heard at the same time fall inside the
+//     threshold, including pairs from one phone using two addresses
 (function () {
   // CORE-START ────────────────────────────────────────────────────────────────
   const SEED = 33;
@@ -180,7 +180,7 @@
   const DOT = '#e3eaf6';
   const TEAL = '#58d6c2';      // a true address change, linked
   const CORAL = '#ff8a75';     // a link to the wrong device
-  const AMBER = '#f5b84a';     // two addresses heard together that match by chance
+  const AMBER = '#f5b84a';     // a matching pair of addresses heard together
   const TEAL_DARK = '#0b7d6e';
   const AMBER_DARK = '#9a6200';
   const CORAL_DARK = '#c2412c';
@@ -335,7 +335,7 @@
     const Y = (v) => height - pad.b - v * (height - pad.t - pad.b);
     const svg = svgEl('svg', {
       width, height, viewBox: '0 0 ' + width + ' ' + height, role: 'img',
-      'aria-label': 'Line chart: as the threshold loosens from 0.5 to 6 sigma, the share of true address changes linked rises, and so does the share of pairs heard together that match by chance.',
+      'aria-label': 'Line chart: as the threshold loosens from 0.5 to 6 sigma, the share of true address changes linked rises, and so does the share of pairs heard together that fall within the threshold.',
     });
     svg.style.cssText = 'display:block;max-width:100%;border-radius:10px;background:#ffffff;border:1px solid #e5e7eb;';
     for (const tick of [0, 0.5, 1]) {
@@ -367,7 +367,7 @@
     const end = tally(ROOM, state.mode, 6);
     const recallY = Y(end.linked.length / end.trueTotal), chanceY = Y(end.chance.length / end.pairTotal);
     svg.appendChild(svgEl('text', { x: width - pad.r - 4, y: recallY > pad.t + 24 ? recallY - 9 : recallY + 20, fill: TEAL_DARK, 'font-size': 12, 'font-weight': 600, 'text-anchor': 'end', stroke: '#ffffff', 'stroke-width': 4, 'paint-order': 'stroke' }, 'true changes linked'));
-    svg.appendChild(svgEl('text', { x: width - pad.r - 4, y: chanceY - 8, fill: AMBER_DARK, 'font-size': 12, 'font-weight': 600, 'text-anchor': 'end', stroke: '#ffffff', 'stroke-width': 4, 'paint-order': 'stroke' }, 'chance matches'));
+    svg.appendChild(svgEl('text', { x: width - pad.r - 4, y: chanceY - 8, fill: AMBER_DARK, 'font-size': 12, 'font-weight': 600, 'text-anchor': 'end', stroke: '#ffffff', 'stroke-width': 4, 'paint-order': 'stroke' }, 'matching pairs'));
     host.innerHTML = '';
     host.appendChild(svg);
   }
@@ -385,13 +385,15 @@
       t.linked.length < t.trueTotal ? (t.trueTotal - t.linked.length) + ' missed at this threshold' : 'none missed'));
     stats.appendChild(statBlock(AMBER_DARK, '', t.chance.length + ' of ' + t.pairTotal,
       'pairs heard together that match (' + percent(t.chance.length, t.pairTotal) + ')',
-      t.chanceSame ? (t.chanceSame === 1 ? '1 of them is' : t.chanceSame + ' of them are') + ' one phone using two addresses: mislabelled negatives' : (t.chance.length ? 'all of them are two different devices' : 'none at this threshold')));
+      t.chanceSame ? (t.chanceSame === 1 ? '1 matching pair is from the same phone (a mislabelled negative)' :
+        t.chanceSame + ' matching pairs are from the same phone (mislabelled negatives)') :
+        (t.chance.length ? 'all of them are two different devices' : 'none at this threshold')));
     stats.appendChild(statBlock(CORAL_DARK, '3 4', String(t.wrong.length),
       t.wrong.length === 1 ? 'link to the wrong device' : 'links to the wrong device',
       'a new address tied to another phone’s old one'));
 
     const summary = t.linked.length + ' of ' + t.trueTotal + ' true address changes linked, ' +
-      t.chance.length + ' of ' + t.pairTotal + ' pairs heard together match by chance, ' +
+      t.chance.length + ' of ' + t.pairTotal + ' pairs heard together fall within the threshold, ' +
       t.wrong.length + ' wrong links, at a threshold of ' + thr + ' sigma.';
     drawScatter(roomPlot, t, -12, 6.5, [-10, -5, 0, 5], 200,
       'Scatter plot of every simulated address by crystal offset and I/Q offset. ' + summary);

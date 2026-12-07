@@ -1,5 +1,6 @@
 """Visitor recovery and share metadata regressions, using real content."""
 import re
+from html import unescape
 from html.parser import HTMLParser
 
 import pytest
@@ -74,3 +75,39 @@ def test_project_share_image_and_card(client, monkeypatch, image, expected_image
     assert meta['og:image'] == expected
     assert meta['twitter:image'] == expected
     assert meta['twitter:card'] == card
+
+
+@pytest.mark.parametrize(('section', 'slug'), [
+    ('blog', 'max-flow-ford-fulkerson'),
+    ('projects', 'ai-agent-orchestration'),
+])
+def test_detail_tab_title_uses_the_authored_title(client, section, slug):
+    entries = site.load_blog_posts() if section == 'blog' else site.load_projects()
+    entry = next(entry for entry in entries if entry.get('slug') == slug)
+    response = client.get(f'/{section}/{slug}')
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert unescape(re.search(r'<title>(.*?)</title>', html)[1]) == entry['title']
+    meta = HeadAndLinks(html).meta
+    assert meta['og:title'] == meta['twitter:title'] == f"{entry['title']} - Matt McCarthy"
+
+
+@pytest.mark.parametrize(('section', 'original_key'), [
+    ('blog', 'excerpt'),
+    ('projects', 'description'),
+])
+def test_search_descriptions_reuse_existing_copy(client, section, original_key):
+    entries = site.load_blog_posts() if section == 'blog' else site.load_projects()
+    overrides = [entry for entry in entries if 'search_description' in entry]
+    assert overrides, f'Expected search descriptions in {section} content'
+    for entry in overrides:
+        path = f"/{section}/{entry['slug']}"
+        original = entry[original_key]
+        description = entry['search_description']
+        assert isinstance(description, str) and description.strip(), path
+        assert description in original, path
+        response = client.get(path)
+        assert response.status_code == 200, path
+        meta = HeadAndLinks(response.get_data(as_text=True)).meta
+        assert meta['description'] == description, path
+        assert meta['og:description'] == meta['twitter:description'] == original, path

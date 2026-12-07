@@ -64,11 +64,12 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -m "not e2e"   # fast unit/integration tests (no network needed)
 ```
 
-The browser smoke tests need a Playwright browser installed once:
+The browser suite needs a Playwright browser and the pinned axe-core script:
 
 ```bash
 python -m playwright install chromium
-pytest -m e2e         # boots the app and checks key pages in a real browser
+npm ci
+pytest -m e2e         # smoke tests and a desktop/mobile axe audit of the sitemap
 pytest                # everything
 ```
 
@@ -76,6 +77,12 @@ All tests are offline and deterministic: external HTTP (Chess.com, Lichess)
 is mocked in the unit tests, and the smoke tests stub CDN requests. CI
 (`.github/workflows/ci.yml`) runs both suites on every pull request and on
 pushes to `main`.
+
+The axe audit checks initial page states at mobile and desktop widths and fails
+on serious or critical findings. The offline run covers the chess empty state
+and blocks third-party resources. The test lists existing visualization findings
+by page, rule, and element. Hover and focus colors and post-interaction
+visualization states are outside this audit.
 
 ## Project Structure
 
@@ -86,8 +93,11 @@ pushes to `main`.
 ├── requirements-dev.txt   # Test dependencies (pytest, Playwright)
 ├── pytest.ini             # Pytest configuration (e2e marker)
 ├── README.md             # This file
-├── package.json          # Dev-only Tailwind CLI toolchain (not used in deploys)
-├── tailwind.config.js    # Tailwind content globs (purge config)
+├── DEPLOYMENT.md          # Deployment and preview runbook
+├── AGENTS.md / CLAUDE.md  # Contributor guidance for coding agents
+├── package.json           # Tailwind CLI tooling
+├── package-lock.json      # Locked tooling dependencies
+├── tailwind.config.js     # Tailwind content globs
 ├── .github/
 │   └── workflows/
 │       └── ci.yml       # CI: unit + Playwright smoke tests
@@ -95,29 +105,18 @@ pushes to `main`.
 │   └── css/
 │       └── tailwind.css # Tailwind source + site-wide custom CSS
 ├── content/
-│   ├── blog/            # Blog post markdown files
+│   ├── blog/            # Published Markdown posts
+│   ├── drafts/          # Unpublished posts excluded from the site
 │   ├── projects.json    # Projects data
 │   └── travel.json      # Trips for the /travel map (photos under static/images/travel/)
-├── templates/           # Jinja2 HTML templates
-│   ├── base.html        # Base template
-│   ├── index.html       # Homepage
-│   ├── about.html       # About page
-│   ├── blog.html        # Blog listing
-│   ├── blog_category.html # Blog category listing (/blog/category/<slug>)
-│   ├── _blog_post_card.html    # Shared post card partial
-│   ├── _blog_category_nav.html # Shared category pill bar partial
-│   ├── blog_post.html   # Individual blog post
-│   ├── study.html       # Interactive study tools index (/study)
-│   ├── study_tool.html  # Self-contained tool pages (/study/<slug>)
-│   ├── projects.html    # Projects showcase
-│   ├── travel.html      # Travel map + photo galleries (/travel)
-│   ├── resume.html      # Interactive resume
-│   ├── sitemap.xml      # Sitemap template (served at /sitemap.xml)
-│   └── feed.xml         # RSS feed template (served at /feed.xml)
-├── static/              # Static files (CSS, JS, images)
-│   ├── css/             # main.css — built Tailwind stylesheet (committed)
+├── scripts/             # Travel import tools and offline place data
+├── templates/           # Jinja2 pages, shared partials, sitemap.xml, and feed.xml
+├── static/
+│   ├── audio/           # Interview recordings
+│   ├── css/             # Committed Tailwind build (main.css)
 │   ├── images/          # Blog hero images and other assets
-│   └── js/
+│   ├── js/              # Browser scripts and interactive visualizations
+│   └── vendor/          # Vendored libraries
 └── tests/               # Pytest suite (tests/e2e/ = browser smoke tests)
 ```
 
@@ -139,9 +138,18 @@ read_time: "5"
 Your blog content here in markdown...
 ```
 
+CI checks all five required fields. Use a valid calendar date in `YYYY-MM-DD` format.
+A post with a missing or invalid date is hidden on the live site and logged as a warning. A valid future date passes validation and the post still appears.
+Posts are ordered newest first. Posts with the same date are ordered by slug
+from A to Z, using the filename without `.md` as the slug.
+
 The `category` gives the post a filterable category page at `/blog/category/<slug>` (the slug is derived automatically from the name, e.g. `AI & Machine Learning` → `ai-machine-learning`) — categories come entirely from post front matter, so there is no separate list to maintain.
 
-You can also add an optional `image_url` for a hero image — only if it points at a real file under `static/images/` (posts without one render fine without an image). The `excerpt` doubles as the post's meta description, social-share (OG/Twitter) description, and RSS summary; a non-SVG `image_url` also becomes the post's social-share image.
+The search meta description uses `search_description` when provided and falls back to `excerpt`. If a new post's excerpt exceeds 160 characters, provide an override of 160 characters or fewer using complete sentences from the excerpt. If no complete sentence fits, edit the excerpt to include a shorter summary sentence. Social-share (Open Graph and Twitter) descriptions and the RSS summary use the full excerpt.
+
+The sitemap description test checks every sitemap route for sentence-ending punctuation and a description of 160 characters or fewer. A few existing routes have recorded ceilings above 160 characters and can use any shorter description.
+
+An optional `image_url` supplies a hero image and must point to a real file under `static/images/`. A non-SVG hero image also becomes the post's social-share image.
 
 ### Adding Projects
 
@@ -168,6 +176,8 @@ Edit `content/projects.json` to add or modify projects:
 ```
 
 The `slug` creates the detail page at `/projects/<slug>`. Link fields are optional, including `github_url`, `demo_url`, `paper_url`, and `blog_url`; omit any that are not public. If provided, `image_url` must point to a real file under `static/images/`.
+
+The search meta description uses `search_description` when provided and falls back to `description`. If a new project's description exceeds 160 characters, provide an override of 160 characters or fewer using complete sentences from the description. If no complete sentence fits, edit the description to include a shorter summary sentence. Social-share descriptions use the full project description.
 
 `repo_visibility` (`public`, `private`, or `local`) records whether the code can be linked: `github_url` is only allowed when it is `public` (check with `gh repo view <owner/repo> --json visibility`). `related` is an optional list of other project slugs shown at the bottom of the detail page.
 

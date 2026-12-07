@@ -12,7 +12,7 @@
   // ── State ────────────────────────────────────────────────────────────────────
   let bits;            // Array(M) of 0/1
   let inserted;        // Set of strings actually inserted (ground truth)
-  let last;            // { type, item, positions:[{idx,wasSet}], present, falsePositive } | null
+  let last;            // { type, item, positions:[{idx,wasSet}], present, falsePositive } | { type: 'no-fp', positions: [] } | null
 
   function initState() {
     bits = new Array(M).fill(0);
@@ -162,7 +162,9 @@
     panel.appendChild(controls);
 
     // ── Result banner ─────────────────────────────────────────────────────────
-    if (last) {
+    // A false-positive search that found nothing has no item or bits to
+    // describe; it shows only the hint under the buttons.
+    if (last && last.type !== 'no-fp') {
       const banner = document.createElement('div');
       const posList = last.positions.map((p) => p.idx).join(', ');
       let bg, border, textColor, html;
@@ -172,13 +174,13 @@
       } else if (!last.present) {
         bg = '#fef2f2'; border = '#ef4444'; textColor = '#b91c1c';
         const zero = last.positions.find((p) => !p.wasSet);
-        html = `<strong>“${last.item}” is definitely NOT in the set.</strong> Bit <code style="font-family:monospace;">${zero.idx}</code> is 0 — if it had ever been inserted, all ${K} bits would be 1. (No false negatives, ever.)`;
+        html = `<strong>“${last.item}” is definitely NOT in the set.</strong> Bit <code style="font-family:monospace;">${zero.idx}</code> is 0. Every checked bit would be 1 if the item had been inserted. (No false negatives, ever.)`;
       } else if (last.falsePositive) {
         bg = '#fffbeb'; border = '#f59e0b'; textColor = '#92400e';
         html = `<strong>⚠️ False positive.</strong> “${last.item}” reports <em>possibly present</em> — all its bits (<code style="font-family:monospace;">${posList}</code>) are 1 — but it was never inserted. Other items set those bits.`;
       } else {
         bg = '#f0fdf4'; border = '#22c55e'; textColor = '#15803d';
-        html = `<strong>“${last.item}” is possibly in the set.</strong> All ${K} bits (<code style="font-family:monospace;">${posList}</code>) are 1. It was inserted, so this is a true positive.`;
+        html = `<strong>“${last.item}” is possibly in the set.</strong> Every checked bit (<code style="font-family:monospace;">${posList}</code>) is 1. It was inserted, so this is a true positive.`;
       }
       banner.style.cssText = `max-width:560px;margin:0 auto 16px;padding:12px 16px;background:${bg};border:1px solid ${border};border-radius:10px;font-size:13.5px;line-height:1.5;color:${textColor};text-align:center;`;
       banner.innerHTML = html;
@@ -270,10 +272,7 @@
       if (fpItem) {
         queryItem(fpItem);
       } else {
-        last = {
-          type: 'query', item: '(none found)', positions: [], present: false, falsePositive: false,
-          note: 'no-fp',
-        };
+        last = { type: 'no-fp', positions: [] };
       }
       render(container);
     };
@@ -285,7 +284,7 @@
     panel.appendChild(btnRow);
 
     // No-false-positive hint
-    if (last && last.note === 'no-fp') {
+    if (last && last.type === 'no-fp') {
       const hint = document.createElement('div');
       hint.style.cssText = 'text-align:center;font-size:12px;color:#9ca3af;margin-top:10px;';
       hint.textContent = 'No false positive among short candidates yet — insert more items to crowd the array, then try again.';

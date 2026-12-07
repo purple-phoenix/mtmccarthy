@@ -59,6 +59,122 @@ def test_bloom_filter_finds_true_and_false_positives(offline_page, app_server):
     assert errors == []
 
 
+
+def test_bloom_filter_false_positive_search_on_an_empty_or_sparse_filter(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'bloom-filters-probabilistic-membership')
+    viz = page.locator('#bloom-filter-viz')
+    find = viz.get_by_role('button', name='Find a false positive')
+    hint = viz.get_by_text('No false positive among short candidates yet', exact=False)
+
+    viz.get_by_role('button', name='↺ Reset').click()
+    find.click()
+
+    expect(hint).to_be_visible()
+    expect(viz.get_by_text('0/32', exact=True)).to_be_visible()
+    expect(page.get_by_text("can hunt one down for you after you've inserted a few words",
+                            exact=False)).to_be_visible()
+
+    # No string of one to three letters shares all three of 'bird''s bits.
+    viz.get_by_role('textbox', name='Item to insert or query').fill('bird')
+    viz.get_by_role('button', name='+ Insert').click()
+    find.click()
+    expect(hint).to_be_visible()
+    expect(viz.get_by_text('3/32', exact=True)).to_be_visible()
+
+    viz.get_by_role('button', name='Seed example words').click()
+    expect(hint).to_have_count(0)
+    expect(viz.get_by_text('In the set:', exact=True)).to_be_visible()
+    find.click()
+    expect(viz.get_by_text('⚠️ False positive.', exact=True)).to_be_visible()
+
+    viz.get_by_role('button', name='↺ Reset').click()
+    expect(viz.get_by_text('No items yet', exact=False)).to_be_visible()
+    find.click()
+    expect(hint).to_be_visible()
+
+    viz.get_by_role('button', name='↺ Reset').click()
+    expect(hint).to_have_count(0)
+    expect(viz.get_by_text('0/32', exact=True)).to_be_visible()
+    assert errors == []
+
+
+def test_bloom_filter_reports_distinct_positions_when_two_hashes_overlap(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'bloom-filters-probabilistic-membership')
+    viz = page.locator('#bloom-filter-viz')
+    entry = viz.get_by_role('textbox', name='Item to insert or query')
+    caption = viz.locator('xpath=preceding-sibling::p[1]')
+    expect(caption).not_to_contain_text('3 bits')
+    expect(page.get_by_text('two hashes can land on the same bit', exact=False)).to_be_visible()
+
+    entry.fill('ae')
+    viz.get_by_role('button', name='Query').click()
+    expect(viz.get_by_text('Every checked bit would be 1 if the item had been inserted.',
+                           exact=False)).to_be_visible()
+
+    entry.fill('ae')
+    viz.get_by_role('button', name='+ Insert').click()
+    expect(viz.get_by_text('2/32', exact=True)).to_be_visible()
+
+    entry.fill('ae')
+    viz.get_by_role('button', name='Query').click()
+    expect(viz.get_by_text(re.compile(r'Every checked bit \(11, 4\) is 1'))).to_be_visible()
+    assert errors == []
+
+
+def test_max_flow_reset_round_trip(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'max-flow-ford-fulkerson')
+    viz = page.locator('#max-flow-viz')
+    step = viz.get_by_role('button', name='Step')
+    run_all = viz.get_by_role('button', name='Run All')
+    reset = viz.get_by_role('button', name='Reset')
+    start = viz.get_by_text('Click Step to find the first BFS augmenting path.', exact=True)
+
+    reset.click()
+    expect(viz.get_by_text('Current Total Flow: 0 / Max Flow: 16')).to_be_visible()
+    expect(start).to_be_visible()
+
+    run_all.click()
+    expect(viz.get_by_text('Current Total Flow: 16 / Max Flow: 16')).to_be_visible()
+    expect(step).to_be_disabled()
+
+    reset.click()
+    expect(viz.get_by_text('Current Total Flow: 0 / Max Flow: 16')).to_be_visible()
+    expect(start).to_be_visible()
+    expect(step).to_be_enabled()
+    run_all.click()
+    expect(viz.get_by_text('Current Total Flow: 16 / Max Flow: 16')).to_be_visible()
+    assert errors == []
+
+
+def test_min_cut_reset_round_trip(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'min-cut-max-flow-theorem')
+    viz = page.locator('#min-cut-viz')
+    run_max_flow = viz.get_by_role('button', name='Run Max Flow')
+    find_cut = viz.get_by_role('button', name='Find Min Cut')
+    reset = viz.get_by_role('button', name='Reset')
+    start = viz.get_by_text('Run max flow first, then find the min cut.', exact=True)
+
+    reset.click()
+    expect(start).to_be_visible()
+    expect(find_cut).to_be_disabled()
+
+    run_max_flow.click()
+    find_cut.click()
+    expect(viz.get_by_text('16 = Max Flow ✓')).to_be_visible()
+
+    reset.click()
+    expect(start).to_be_visible()
+    expect(viz.get_by_text('16 = Max Flow ✓')).to_have_count(0)
+    expect(find_cut).to_be_disabled()
+    run_max_flow.click()
+    find_cut.click()
+    expect(viz.get_by_text('16 = Max Flow ✓')).to_be_visible()
+    assert errors == []
+
 def test_astar_compares_heuristic_expansions(offline_page, app_server):
     page, errors = offline_page
     open_post(page, app_server, 'v-star-perfect-astar-heuristic')
@@ -66,9 +182,63 @@ def test_astar_compares_heuristic_expansions(offline_page, app_server):
 
     viz.get_by_role('button', name='h = V* (perfect)', exact=True).click()
     expect(viz.get_by_text('h = V* (perfect) 17 expanded', exact=True)).to_be_visible()
+    expect(viz.get_by_text('A* expanded 17 nodes, all on the 16-step optimal path',
+                           exact=False)).to_be_visible()
+    expect(viz.get_by_text('zero search', exact=False)).to_have_count(0)
 
     viz.get_by_role('button', name='h = Manhattan', exact=True).click()
     expect(viz.get_by_text('h = Manhattan 44 expanded', exact=True)).to_be_visible()
+    assert errors == []
+
+
+def test_crystal_fingerprint_threshold_and_reading_window(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'bluetooth-crystal-fingerprints')
+    viz = page.locator('#crystal-fingerprint-viz')
+    slider = viz.get_by_role('slider', name=re.compile('Match threshold'))
+    fresh = viz.get_by_role('radio', name=re.compile('Fresh readings'))
+    whole_life = viz.get_by_role('radio', name=re.compile('Whole-life averages'))
+    status = viz.get_by_role('status')
+    wrong_links = status.locator(':scope > div').filter(
+        has_text=re.compile('links? to the wrong device'),
+    )
+    room = viz.get_by_role('img', name=re.compile('^Scatter plot of every simulated address'))
+    crowd = viz.get_by_role('img', name=re.compile('^The same plot zoomed in'))
+    rates = viz.get_by_role('img', name=re.compile('^Line chart:'))
+
+    def expect_counts(linked, matching_pairs, wrong):
+        expect(status.get_by_text(f'{linked} of 14', exact=True)).to_be_visible()
+        expect(status.get_by_text(f'{matching_pairs} of 167', exact=True)).to_be_visible()
+        expect(wrong_links.get_by_text(str(wrong), exact=True)).to_be_visible()
+
+    expect(fresh).to_be_checked()
+    expect(slider).to_have_attribute('aria-valuetext', '2.0 sigma')
+    expect_counts(12, 16, 1)
+    expect(room).to_be_visible()
+    expect(crowd).to_be_visible()
+    expect(rates).to_be_visible()
+
+    slider.fill('1')
+    expect_counts(6, 7, 0)
+    slider.fill('4')
+    expect_counts(14, 44, 1)
+
+    slider.fill('2')
+    whole_life.check()
+    expect(slider).to_have_attribute('aria-valuetext', '2.0 sigma')
+    expect_counts(3, 6, 0)
+    for scatter in (room, crowd):
+        expect(scatter).to_have_accessible_name(re.compile(
+            r'3 of 14 true address changes linked, 6 of 167 pairs heard together fall '
+            r'within the threshold, 0 wrong links, at a threshold of 2\.0 sigma\.'
+        ))
+
+    fresh.check()
+    expect_counts(12, 16, 1)
+    expect(status.get_by_text(
+        '2 matching pairs are from the same phone (mislabelled negatives)', exact=True,
+    )).to_be_visible()
+    expect(rates.get_by_text('matching pairs', exact=True)).to_be_visible()
     assert errors == []
 
 
@@ -91,6 +261,76 @@ def test_exam_scheduling_stepper_assigns_all_four_exams(offline_page, app_server
     assert all(proctor in ('P1', 'P2') for _, _, proctor in rows)
     assert errors == []
 
+
+
+def test_astar_new_heuristic_mid_run_replaces_the_old_run(offline_page, app_server):
+    page, errors = offline_page
+    # The animation is a 35 ms interval, so with real time the Manhattan run
+    # could finish before the second click lands. Freeze the page clock while
+    # switching, then let both runs' worth of time pass.
+    page.clock.install()
+    open_post(page, app_server, 'v-star-perfect-astar-heuristic')
+    page.clock.pause_at(page.evaluate('Date.now()') + 1000)
+    viz = page.locator('#astar-heuristic-viz')
+
+    expect(viz.get_by_text('Pick a heuristic to run A* on the maze.', exact=False)).to_be_visible()
+    viz.get_by_role('button', name='h = Manhattan', exact=True).click()
+    page.clock.run_for(200)
+    viz.get_by_role('button', name='h = V* (perfect)', exact=True).click()
+    page.clock.run_for(5000)
+
+    expect(viz.get_by_text('h = V* (perfect) 17 expanded', exact=True)).to_be_visible()
+    # The interrupted Manhattan run never finished, so it records no count.
+    expect(viz.get_by_text('h = Manhattan —', exact=True)).to_be_visible()
+    assert errors == []
+
+
+def test_crystal_fingerprint_slider_extremes_and_back(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'bluetooth-crystal-fingerprints')
+    viz = page.locator('#crystal-fingerprint-viz')
+    slider = viz.get_by_role('slider', name=re.compile('Match threshold'))
+    status = viz.get_by_role('status')
+
+    for mode, lowest, highest in (
+            ('Fresh readings', '2 of 14', '14 of 14'),
+            ('Whole-life averages', '1 of 14', '11 of 14')):
+        viz.get_by_role('radio', name=re.compile(mode)).check()
+        slider.fill('0.5')
+        expect(status.get_by_text(lowest, exact=True)).to_be_visible()
+        slider.fill('6')
+        expect(status.get_by_text(highest, exact=True)).to_be_visible()
+
+    viz.get_by_role('radio', name=re.compile('Fresh readings')).check()
+    slider.fill('2')
+    expect(slider).to_have_attribute('aria-valuetext', '2.0 sigma')
+    expect(status.get_by_text('12 of 14', exact=True)).to_be_visible()
+    assert errors == []
+
+
+def test_exam_scheduling_stepper_reset_round_trip(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'max-flow-exam-scheduling')
+    viz = page.locator('#exam-scheduling-viz')
+    step = viz.get_by_role('button', name='▶ Step', exact=True)
+    reset = viz.get_by_role('button', name='↺ Reset', exact=True)
+    start = viz.get_by_text('Click Step to find the first BFS augmenting path.', exact=True)
+
+    reset.click()
+    expect(viz.get_by_text('Flow: 0 / Target: 8')).to_be_visible()
+    expect(start).to_be_visible()
+
+    viz.get_by_role('button', name='⚡ Run All', exact=True).click()
+    expect(viz.get_by_text('Flow: 8 / Target: 8')).to_be_visible()
+    expect(step).to_be_disabled()
+
+    reset.click()
+    expect(viz.get_by_text('Flow: 0 / Target: 8')).to_be_visible()
+    expect(start).to_be_visible()
+    expect(step).to_be_enabled()
+    step.click()
+    expect(start).to_have_count(0)
+    assert errors == []
 
 @pytest.mark.parametrize(
     ('exams', 'rooms', 'proctors'),

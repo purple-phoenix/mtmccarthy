@@ -3,6 +3,7 @@ title: "The XZ Backdoor: What CVE-2024-3094 Taught Us About Supply-Chain Trust"
 date: "2026-07-01"
 category: "Security"
 excerpt: "A backdoor that nearly shipped into every major Linux distribution lived in release tarballs and build-test files, not the source code anyone was reading. Here's the anatomy of the attack, the multi-year social engineering behind it, and what it means for how we trust open source."
+search_description: "A backdoor that nearly shipped into every major Linux distribution lived in release tarballs and build-test files, not the source code anyone was reading."
 read_time: "13"
 image_url: "/static/images/xz-backdoor-attack-flow.svg"
 ---

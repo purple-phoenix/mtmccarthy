@@ -70,7 +70,7 @@ def test_every_series_post_has_canonical_and_social_metadata(client):
         path = f"/blog/{post['slug']}"
         html = client.get(path).get_data(as_text=True)
         title = f"{post['title']} - Matt McCarthy"
-        assert f'<title>{title}</title>' in html
+        assert f"<title>{post['title']}</title>" in html
         assert f'<link rel="canonical" href="https://mattmccarthy.dev{path}">' in html
         assert f'<meta property="og:title" content="{title}">' in html
         assert f'<meta property="og:description" content="{post["excerpt"]}">' in html

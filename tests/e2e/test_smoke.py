@@ -121,38 +121,74 @@ def test_series_hub_first_article_is_keyboard_navigable(
     assert errors == []
 
 
-@pytest.mark.parametrize(
-    ('path', 'prepare'),
-    [
-        ('/study/constraint-satisfaction',
-         "document.querySelector('input[name=csp-domains][value=c]').click()"),
-        ('/study/bayesian-networks',
-         "document.querySelector('input[type=number]').value='24'"),
-        ('/study/bayes-nash-equilibrium',
-         "document.querySelectorAll('.matrix-input').forEach((el, i) => "
-         "el.value=['3,(2,0)','2,(2,3)','2,(1,0)','1,(1,3)',"
-         "'0,(0,2)','1,(0,1)','1,(3,2)','2,(3,1)'][i])"),
-        ('/study/first-order-logic',
-         "document.querySelectorAll('.exercise select')[0].value='a-fol'; "
-         "document.querySelectorAll('.exercise select')[1].value='a-cnf'"),
-    ],
-)
-def test_study_tool_checks_answers_without_external_requests(
-        page, app_server, path, prepare):
+def enter_study_answer(exercise, field, answer):
+    if field.get_attribute('type') == 'radio':
+        name = field.get_attribute('name')
+        exercise.locator(f'input[name="{name}"][value="{answer}"]').check()
+    elif field.evaluate('(element) => element.tagName') == 'SELECT':
+        field.select_option(answer)
+    else:
+        field.fill(answer)
+
+
+def wrong_study_answer(exercise, field, key):
+    if field.get_attribute('type') == 'radio':
+        name = field.get_attribute('name')
+        choices = exercise.locator(f'input[name="{name}"]').all()
+    elif field.evaluate('(element) => element.tagName') == 'SELECT':
+        choices = field.locator('option').all()
+    elif field.get_attribute('type') == 'number':
+        return str(int(key) + 1)
+    else:
+        return '9,(9,9)'
+    return next(value for choice in choices if (value := choice.get_attribute('value')) and value != key)
+
+
+@pytest.mark.parametrize(('slug', 'count'), [
+    ('constraint-satisfaction', 3),
+    ('bayesian-networks', 3),
+    ('bayes-nash-equilibrium', 3),
+    ('first-order-logic', 4),
+])
+def test_study_tool_checks_answers_without_external_requests(page, app_server, slug, count):
     errors = []
     external_requests = []
     page.on('console',
             lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
     page.on('pageerror', lambda exc: errors.append(str(exc)))
-    page.on('request', lambda request: external_requests.append(request.url)
-            if not request.url.startswith(app_server) else None)
 
-    response = page.goto(app_server + path, wait_until='load')
+    def keep_requests_local(route):
+        if route.request.url.startswith(app_server + '/'):
+            route.continue_()
+        else:
+            external_requests.append(route.request.url)
+            route.abort()
+
+    page.route('**/*', keep_requests_local)
+    response = page.goto(f'{app_server}/study/{slug}', wait_until='load')
     assert response.status == 200
-    page.evaluate(prepare)
-    page.locator('.exercise button[type=submit]').first.click()
 
-    assert page.locator('.exercise .feedback.correct').first.is_visible()
-    assert 'Correct.' in page.locator('.exercise .feedback.correct').first.inner_text()
+    exercises = page.locator('form.exercise').all()
+    assert len(exercises) == count
+    for exercise in exercises:
+        fields = exercise.locator('[data-answer]').all()
+        for field in fields:
+            enter_study_answer(exercise, field, field.get_attribute('data-answer'))
+
+        button = exercise.get_by_role('button')
+        feedback = exercise.get_by_role('status')
+        heading = exercise.get_by_role('heading').inner_text()
+        button.click()
+        assert feedback.is_visible(), heading
+        assert feedback.inner_text().startswith('Correct.'), heading
+        assert 'correct' in feedback.get_attribute('class').split(), heading
+
+        field = fields[0]
+        wrong = wrong_study_answer(exercise, field, field.get_attribute('data-answer'))
+        enter_study_answer(exercise, field, wrong)
+        button.click()
+        assert feedback.inner_text().startswith('Not quite.'), heading
+        assert 'incorrect' in feedback.get_attribute('class').split(), heading
+
     assert external_requests == []
     assert errors == []

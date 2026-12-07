@@ -4,6 +4,7 @@ date: "2026-11-28"
 category: "Security"
 excerpt: "Phones change their Bluetooth address every few minutes so they are harder to follow. The radio sending it keeps the same tiny manufacturing flaws the whole time. Here's what a UC San Diego study found when it tried to track phones that way, and how you evaluate a tracker when nobody can give you labels."
 read_time: "10"
+search_description: "Phones change their Bluetooth address every few minutes so they are harder to follow."
 ---
 
 Your phone changes its Bluetooth Low Energy address every ten to fifteen minutes. That is a deliberate privacy feature: if the name on the packets keeps changing, a listener cannot follow one device around a building by its address alone.
@@ -88,7 +89,9 @@ The study itself was built with the dual use in mind. Collection was passive and
 
 The explorer below runs a simple matcher of the same kind on a **simulated** room: two features per device, and a threshold measured in sigma. It is my own toy, not the paper's classifier or data. Every device is generated from a fixed seed.
 
-Because it is a simulation, it can show something a real receiver never can: which links are actually right. Drag the threshold and watch both sides of the trade move. At 2 sigma it links 12 of the 14 true address changes, 16 of the 167 pairs heard together match by chance, and one new address gets tied to the wrong phone. Tighten it to 1 sigma and most of the chance matches fall away, along with half of the true links. Loosen it and you catch every change, at the price of many more chance matches. Then switch the matcher from fresh readings to whole-life averages and watch drift undo most of the true links: at the same 2 sigma, it finds 3.
+Because it is a simulation, it can show something a real receiver never can: which links are actually right. Drag the threshold and watch both sides of the trade move. At 2 sigma it links 12 of the 14 true address changes, and one new address gets tied to the wrong phone. Of the 167 pairs heard together, 16 fall within the threshold. Two of those matches come from the same phone advertising under two addresses, so treating every pair heard together as a negative would mislabel those two.
+
+Tighten the threshold to 1 sigma and you get 6 true links and 7 matching pairs heard together. At 4 sigma you catch all 14 changes, with 44 matching pairs heard together. Return to 2 sigma and switch the matcher from fresh readings to whole-life averages. At the same threshold, it links just 3 of the 14 changes.
 
 ## A Matter of Luck
 

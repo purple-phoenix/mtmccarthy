@@ -3,10 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="{{ tool.description }} Answers are checked locally in your browser.">
+    {% set page_title = tool.title ~ ' Study Tool \u2014 Matt McCarthy' %}
+    {% set description = tool.description ~ ' Answers are checked locally in your browser.' %}
+    {% set canonical_url = site_url ~ request.path %}
+    {% set share_image = site_url ~ '/static/images/profile.jpg' %}
+    <meta name="description" content="{{ description }}">
     <meta name="author" content="Matt McCarthy">
-    <link rel="canonical" href="{{ site_url }}{{ request.path }}">
-    <title>{{ tool.title }} Study Tool — Matt McCarthy</title>
+    <link rel="canonical" href="{{ canonical_url }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Matt McCarthy">
+    <meta property="og:title" content="{{ page_title }}">
+    <meta property="og:description" content="{{ description }}">
+    <meta property="og:url" content="{{ canonical_url }}">
+    <meta property="og:image" content="{{ share_image }}">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="{{ page_title }}">
+    <meta name="twitter:description" content="{{ description }}">
+    <meta name="twitter:image" content="{{ share_image }}">
+    <title>{{ page_title }}</title>
     <style>
         :root { --accent: {{ tool.accent }}; --ink: #111827; --muted: #5b6472; --line: #dfe3ea; --paper: #fff; --wash: #f7f7fb; --ok: #166534; --ok-bg: #f0fdf4; --bad: #991b1b; --bad-bg: #fef2f2; }
         * { box-sizing: border-box; }
@@ -148,11 +162,11 @@
                 <tr><th>Blue</th><td><input class="matrix-input" aria-label="Blue row Red Red column" data-answer="0,(0,2)"></td><td><input class="matrix-input" aria-label="Blue row Red Blue column" data-answer="1,(0,1)"></td><td><input class="matrix-input" aria-label="Blue row Blue Red column" data-answer="1,(3,2)"></td><td><input class="matrix-input" aria-label="Blue row Blue Blue column" data-answer="2,(3,1)"></td></tr>
             </tbody></table></div><button type="submit">Check matrix</button><div class="feedback" role="status" aria-live="polite"></div>
         </form>
-        <form class="exercise" data-explanation="Given U=Red, the social type prefers Red (2&gt;1) and the solitary type prefers Blue (3&gt;0), producing (R,B). Against that strategy, U prefers Red (2&gt;1). Thus ((R,B), Red) is the unique equilibrium at the ½–½ prior.">
-            <h2>2. Find the equilibrium</h2><label>Bayes–Nash equilibrium<select data-answer="rb-r"><option value="">Choose one</option><option value="rr-r">((R,R), Red)</option><option value="rb-r">((R,B), Red)</option><option value="br-b">((B,R), Blue)</option><option value="bb-b">((B,B), Blue)</option></select></label><button type="submit">Check answer</button><div class="feedback" role="status" aria-live="polite"></div>
+        <form class="exercise" data-explanation="Against Red, the informed types choose (R,B), and against Blue they choose (B,R). At the ½–½ prior, the uninformed player prefers Red (2&gt;1) against either pair. So ((R,B), Red) is the only pure-strategy equilibrium.">
+            <h2>2. Find the equilibrium</h2><label>Pure-strategy Bayes–Nash equilibrium<select data-answer="rb-r"><option value="">Choose one</option><option value="rr-r">((R,R), Red)</option><option value="rb-r">((R,B), Red)</option><option value="br-b">((B,R), Blue)</option><option value="bb-b">((B,B), Blue)</option></select></label><button type="submit">Check answer</button><div class="feedback" role="status" aria-live="polite"></div>
         </form>
-        <form class="exercise" data-explanation="The original ((R,B), Red) equilibrium remains. With social probability 5/6, U's payoff against (B,R) becomes 4/3 for Red and 5/3 for Blue, so ((B,R), Blue) becomes a second equilibrium.">
-            <h2>3. Shift the prior</h2><p class="prompt">If the social type's probability rises to 5/6, how does the equilibrium set change?</p><fieldset><legend>Choose one</legend><div class="choices"><label class="choice"><input type="radio" name="prior" value="same" data-answer="two"> It stays unique and unchanged</label><label class="choice"><input type="radio" name="prior" value="two"> The original remains and ((B,R), Blue) is added</label><label class="choice"><input type="radio" name="prior" value="replace"> ((B,R), Blue) replaces the original</label></div></fieldset><button type="submit">Check answer</button><div class="feedback" role="status" aria-live="polite"></div>
+        <form class="exercise" data-explanation="The pure-strategy equilibrium ((R,B), Red) remains: the uninformed player now gets 8/3 from Red and 1/3 from Blue against (R,B). Against (B,R), those payoffs are 4/3 and 5/3, so ((B,R), Blue) is also a pure-strategy equilibrium.">
+            <h2>3. Shift the prior</h2><p class="prompt">If the social type's probability rises to 5/6, how does the set of pure-strategy equilibria change?</p><fieldset><legend>Choose one</legend><div class="choices"><label class="choice"><input type="radio" name="prior" value="same" data-answer="two"> It stays unique and unchanged</label><label class="choice"><input type="radio" name="prior" value="two"> The original remains and ((B,R), Blue) is added</label><label class="choice"><input type="radio" name="prior" value="replace"> ((B,R), Blue) replaces the original</label></div></fieldset><button type="submit">Check answer</button><div class="feedback" role="status" aria-live="polite"></div>
         </form>
 
         {% elif slug == 'first-order-logic' %}
@@ -160,11 +174,11 @@
         <form class="exercise" data-explanation="The implication G(x)⇒(D(x)∨C(x)) becomes ¬G(x)∨D(x)∨C(x), a single CNF clause."><h2>1. Translate a disjunction</h2><p class="prompt">“Anyone with the gene either exhibits the condition or is a carrier.”</p><label>FOL<select data-answer="a-fol"><option value="">Choose</option><option value="a-fol">∀x G(x) ⇒ (D(x) ∨ C(x))</option><option value="wrong1">∃x G(x) ∧ D(x) ∧ C(x)</option><option value="wrong2">∀x D(x) ⇒ G(x)</option></select></label><label>CNF<select data-answer="a-cnf"><option value="">Choose</option><option value="a-cnf">¬G(x) ∨ D(x) ∨ C(x)</option><option value="wrong1">G(x) ∨ ¬D(x) ∨ ¬C(x)</option><option value="wrong2">¬G(x) ∧ D(x) ∧ C(x)</option></select></label><button type="submit">Check answers</button><div class="feedback" role="status" aria-live="polite"></div></form>
         <form class="exercise" data-explanation="An implication to a conjunction splits into two CNF clauses: ¬D(x)∨G(F(x)) and ¬D(x)∨G(M(x))."><h2>2. Split a conjunction</h2><p class="prompt">“If someone exhibits the condition, both parents have the gene.”</p><label>FOL<select data-answer="b-fol"><option value="">Choose</option><option value="b-fol">∀x D(x) ⇒ (G(F(x)) ∧ G(M(x)))</option><option value="wrong1">∀x D(x) ⇒ (G(F(x)) ∨ G(M(x)))</option><option value="wrong2">∃x D(x) ∧ G(F(x))</option></select></label><label>CNF<select data-answer="b-cnf"><option value="">Choose</option><option value="b-cnf">¬D(x)∨G(F(x)); ¬D(x)∨G(M(x))</option><option value="wrong1">¬D(x)∨G(F(x))∨G(M(x))</option><option value="wrong2">D(x)∧G(F(x))∧G(M(x))</option></select></label><button type="submit">Check answers</button><div class="feedback" role="status" aria-live="polite"></div></form>
         <form class="exercise" data-explanation="“At least one” is a disjunction, so the implication produces one clause: ¬C(x)∨G(F(x))∨G(M(x))."><h2>3. Preserve “at least one”</h2><p class="prompt">“If someone is a carrier, at least one parent has the gene.”</p><label>CNF<select data-answer="c-cnf"><option value="">Choose</option><option value="c-cnf">¬C(x) ∨ G(F(x)) ∨ G(M(x))</option><option value="wrong1">¬C(x)∨G(F(x)); ¬C(x)∨G(M(x))</option><option value="wrong2">C(x) ∨ ¬G(F(x)) ∨ ¬G(M(x))</option></select></label><button type="submit">Check answer</button><div class="feedback" role="status" aria-live="polite"></div></form>
-        <form class="exercise" data-explanation="Resolve the disease fact with the father clause to get G(F(a)). Clause 1 then yields C(F(a))∨D(F(a)). The mother clause converts the D branch, and the negated goal removes G(M(F(a))), leaving C(F(a)). The carrier clause produces the two grandparent literals; the two remaining negated-goal clauses reduce them to ⊥.">
+        <form class="exercise" data-explanation="Resolve D(a) with the father clause to get G(F(a)). The gene clause gives C(F(a))∨D(F(a)). Resolving with the mother clause gives C(F(a))∨G(M(F(a))). Resolve with ¬G(M(F(a))) to get C(F(a)). The carrier clause gives G(F(F(a)))∨G(M(F(a))). Reuse ¬G(M(F(a))) and then resolve with ¬G(F(F(a))) to derive ⊥.">
             <h2>4. Complete a resolution proof</h2><p class="prompt">To prove D(v)⇒(G(M(F(v)))∨G(F(F(v)))), negate the goal using a fresh constant a: D(a), ¬G(M(F(a))), ¬G(F(F(a))). Choose the key resolvent at each stage.</p>
             <label>Resolve D(a) with ¬D(x)∨G(F(x))<select data-answer="gfa"><option value="">Choose</option><option value="gfa">G(F(a))</option><option value="dfa">D(F(a))</option><option value="notg">¬G(F(a))</option></select></label>
             <label>Resolve that with ¬G(x)∨C(x)∨D(x)<select data-answer="c-or-d"><option value="">Choose</option><option value="c-or-d">C(F(a)) ∨ D(F(a))</option><option value="parents">G(F(F(a))) ∨ G(M(F(a)))</option><option value="bottom">⊥</option></select></label>
-            <label>After using the parent clauses and ¬G(M(F(a))), what remains?<select data-answer="cfa"><option value="">Choose</option><option value="cfa">C(F(a))</option><option value="dfa">D(F(a))</option><option value="gfa">G(F(a))</option></select></label>
+            <label>After resolving with the mother clause and then ¬G(M(F(a))), what remains?<select data-answer="cfa"><option value="">Choose</option><option value="cfa">C(F(a))</option><option value="dfa">D(F(a))</option><option value="gfa">G(F(a))</option></select></label>
             <label>The carrier clause then derives…<select data-answer="grandparents"><option value="">Choose</option><option value="grandparents">G(F(F(a))) ∨ G(M(F(a)))</option><option value="parents">G(F(a)) ∨ G(M(a))</option><option value="bottom">⊥ immediately</option></select></label>
             <button type="submit">Check proof</button><div class="feedback" role="status" aria-live="polite"></div>
         </form>
