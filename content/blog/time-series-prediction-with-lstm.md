@@ -191,6 +191,8 @@ early_stopping = EarlyStopping(
 
 Adjust learning rate during training:
 
+In `PricePredictor.train()`, use this block in place of the existing `model.fit()` call.
+
 ```python
 from tensorflow.keras.callbacks import ReduceLROnPlateau
 
@@ -199,6 +201,15 @@ lr_scheduler = ReduceLROnPlateau(
     factor=0.5,
     patience=5,
     min_lr=1e-7
+)
+
+history = self.model.fit(
+    X_train, y_train,
+    validation_data=(X_val, y_val),
+    epochs=epochs,
+    batch_size=batch_size,
+    callbacks=[early_stopping, lr_scheduler],
+    verbose=1
 )
 ```
 
