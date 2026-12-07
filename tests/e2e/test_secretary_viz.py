@@ -11,6 +11,7 @@ first.
 import random
 
 import pytest
+from playwright.sync_api import expect
 
 from test_smoke import offline_page  # noqa: F401  (fixture re-export)
 
@@ -74,6 +75,20 @@ def results_recorded(page):
 
 def count_shown(page):
     return page.locator('[data-stat="simulations-run"]').inner_text()
+
+
+@pytest.mark.parametrize('path', POST_PATHS)
+def test_caption_matches_simulated_candidate_count(offline_page, app_server, path):
+    page, errors = open_simulation(offline_page, app_server, path)
+    page.get_by_role('button', name='Run Single Simulation').click()
+    wait_for_timers(page)
+
+    viz = page.locator('#secretary-problem-viz')
+    candidates = viz.locator('.candidate-card')
+    expect(candidates).to_have_count(50)
+    caption = viz.locator('xpath=preceding-sibling::p[1]')
+    expect(caption).to_contain_text(f'{candidates.count()} candidates')
+    assert errors == []
 
 
 @pytest.mark.parametrize('path', POST_PATHS)
