@@ -82,9 +82,9 @@ Note what's *not* on that list: the size of the elements. Whether you insert 8-b
 
 ## Interactive: Build a Bloom Filter
 
-The visualization below is a live Bloom filter with a 32-bit array and 3 hash functions. Insert a few words and watch each one light up 3 bits. Then query words: a match lights its bits green, while a single `0` bit (shown red) is enough to prove absence. Because the array is small, you'll be able to manufacture a **false positive** — a word you never inserted whose 3 bits were all set by other words. The "Find a false positive" button hunts one down for you.
+The visualization below is a live Bloom filter with a 32-bit array and 3 hash functions. Insert a few words and watch their hashes set bits. Multiple hashes can land on the same bit. Then query words. A match lights its bits green, while a single `0` bit (shown red) is enough to prove absence. The "Find a false positive" button looks for a short letter combination you never inserted whose bits were all set by other words.
 
-*(Insert several common words first, then try querying words you didn't add — with only 32 bits, collisions come quickly.)*
+*The search can come up empty. Insert more words and try again.*
 
 ## Where They're Actually Used
 

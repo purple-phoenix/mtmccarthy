@@ -72,6 +72,7 @@ def test_bloom_filter_false_positive_search_on_an_empty_or_sparse_filter(offline
 
     expect(hint).to_be_visible()
     expect(viz.get_by_text('0/32', exact=True)).to_be_visible()
+    expect(page.get_by_text('The search can come up empty', exact=False)).to_be_visible()
 
     # No string of one to three letters shares all three of 'bird''s bits.
     viz.get_by_role('textbox', name='Item to insert or query').fill('bird')
@@ -94,6 +95,30 @@ def test_bloom_filter_false_positive_search_on_an_empty_or_sparse_filter(offline
     viz.get_by_role('button', name='↺ Reset').click()
     expect(hint).to_have_count(0)
     expect(viz.get_by_text('0/32', exact=True)).to_be_visible()
+    assert errors == []
+
+
+def test_bloom_filter_reports_distinct_positions_when_two_hashes_overlap(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'bloom-filters-probabilistic-membership')
+    viz = page.locator('#bloom-filter-viz')
+    entry = viz.get_by_role('textbox', name='Item to insert or query')
+    caption = viz.locator('xpath=preceding-sibling::p[1]')
+    expect(caption).not_to_contain_text('3 bits')
+    expect(page.get_by_text('Multiple hashes can land on the same bit.', exact=False)).to_be_visible()
+
+    entry.fill('ae')
+    viz.get_by_role('button', name='Query').click()
+    expect(viz.get_by_text('Every checked bit would be 1 if the item had been inserted.',
+                           exact=False)).to_be_visible()
+
+    entry.fill('ae')
+    viz.get_by_role('button', name='+ Insert').click()
+    expect(viz.get_by_text('2/32', exact=True)).to_be_visible()
+
+    entry.fill('ae')
+    viz.get_by_role('button', name='Query').click()
+    expect(viz.get_by_text(re.compile(r'Every checked bit \(11, 4\) is 1'))).to_be_visible()
     assert errors == []
 
 
