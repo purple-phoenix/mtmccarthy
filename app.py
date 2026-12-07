@@ -543,7 +543,7 @@ def fetch_lichess_games(username='midnightconquer', max_games=10):
             return None
 
         games = []
-        for line in response.text.splitlines():
+        for line in response.text.split('\n'):
             if not line.strip():
                 continue
             game_data = json.loads(line)
