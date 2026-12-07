@@ -8,6 +8,7 @@ import json
 import threading
 import time
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -115,6 +116,15 @@ def test_chess_com_success_parses_games(chess_apis):
 
 def test_chess_com_sorts_by_utc_time_before_truncating(chess_apis):
     assert [game['white'] for game in site.fetch_chess_com_games(max_games=1)] == ['opponent2']
+
+
+def test_chess_com_skips_older_archive_when_newest_fills_limit(chess_apis):
+    games = site.fetch_chess_com_games(max_games=2)
+
+    assert len(games) == 2
+    assert [url.rsplit('/', 2)[-2:] for url, _ in chess_apis] == [
+        ['games', 'archives'], ['03', 'pgn'],
+    ]
 
 
 def test_chess_com_requests_use_configured_timeout(chess_apis):
@@ -279,6 +289,40 @@ def test_chess_page_keeps_last_games_when_newest_archive_fails(client, chess_api
     assert OLDER_CHESS_COM_GAME not in response.data
 
 
+@pytest.mark.parametrize('older_failure', [500, 404, 'timeout', 'invalid-pgn'])
+@pytest.mark.parametrize('warm_cache', [False, True], ids=['cold', 'warm'])
+def test_chess_page_shows_newest_games_when_older_archive_fails(
+    client, chess_apis, monkeypatch, older_failure, warm_cache,
+):
+    if warm_cache:
+        assert CHESS_COM_GAME in client.get('/chess').data
+        site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    healthy_get = site.requests.get
+    attempted_months = []
+
+    def older_month_fails(url, **kwargs):
+        if url.endswith('/2024/03/pgn'):
+            attempted_months.append('03')
+            return FakeResponse(text=SAMPLE_PGN.replace('987654321', '123456780'))
+        if url.endswith('/2024/02/pgn'):
+            attempted_months.append('02')
+            if older_failure == 'timeout':
+                raise requests.exceptions.Timeout('simulated older archive timeout')
+            if older_failure == 'invalid-pgn':
+                return FakeResponse(text='<html>Archive unavailable</html>')
+            return FakeResponse(status_code=older_failure)
+        return healthy_get(url, **kwargs)
+
+    monkeypatch.setattr(site.requests, 'get', older_month_fails)
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    assert b'href="https://www.chess.com/game/live/123456780"' in response.data
+    assert CHESS_COM_GAME not in response.data
+    assert LICHESS_GAME in response.data
+    assert attempted_months == ['03', '02']
+
+
 def test_chess_page_replaces_last_games_with_successful_empty_response(client, chess_apis, monkeypatch):
     assert client.get('/chess').status_code == 200
     site._games_cache['timestamp'] -= site.CACHE_TTL + 1
@@ -356,6 +400,18 @@ def test_chess_route_caches_results(client, chess_apis):
     site._games_cache['timestamp'] -= site.CACHE_TTL + 1
     assert client.get('/chess').status_code == 200
     assert len(chess_apis) == 8, 'expired cache must trigger a refetch'
+
+
+def test_chess_route_expires_when_wall_time_advances_during_pause(client, chess_apis, monkeypatch):
+    wall_time = 1700000000
+    monkeypatch.setattr(site, 'time', SimpleNamespace(time=lambda: wall_time, monotonic=lambda: 100))
+
+    assert client.get('/chess').status_code == 200
+    calls_before_pause = len(chess_apis)
+    wall_time += site.CACHE_TTL + 1
+
+    assert client.get('/chess').status_code == 200
+    assert len(chess_apis) == 2 * calls_before_pause
 
 
 def test_chess_route_does_not_retry_cold_outage_within_ttl(client, monkeypatch):

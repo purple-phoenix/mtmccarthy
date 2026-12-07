@@ -454,21 +454,34 @@ def fetch_chess_com_games(username='mtmccarthy14', max_games=10):
         if not isinstance(archives, list):
             return None
 
-        # A partial archive refresh could replace newer games with older ones.
-        all_games = []
-        for archive_url in archives[-2:]:
-            games_response = requests.get(f"{archive_url}/pgn", headers=headers, timeout=CHESS_API_TIMEOUT)
-            if games_response.status_code != 200:
-                return None
-            archive_games = parse_pgn_games(games_response.text)
-            if not archive_games and games_response.text.strip():
-                return None
-            all_games.extend(archive_games)
+        if not archives:
+            return []
+
+        # The newest archive is required. The older one only fills spare slots.
+        all_games = _fetch_chess_com_archive(archives[-1], headers)
+        if all_games is None:
+            return None
+        if len(all_games) < max_games and len(archives) > 1:
+            older_games = _fetch_chess_com_archive(archives[-2], headers) or []
+            all_games = older_games + all_games
 
         all_games.sort(key=_chess_game_sort_key, reverse=True)
         return all_games[:max_games]
     except Exception as e:
         print(f"Error fetching Chess.com games: {e}")
+        return None
+
+def _fetch_chess_com_archive(archive_url, headers):
+    try:
+        response = requests.get(f'{archive_url}/pgn', headers=headers, timeout=CHESS_API_TIMEOUT)
+        if response.status_code != 200:
+            return None
+        games = parse_pgn_games(response.text)
+        if not games and response.text.strip():
+            return None
+        return games
+    except Exception as e:
+        print(f"Error fetching Chess.com archive: {e}")
         return None
 
 def parse_pgn_games(pgn_text):
@@ -730,13 +743,13 @@ def chess():
     # Concurrent page loads share one refresh, even during an outage.
     with _games_cache_lock:
         cached_games = _games_cache['data']
-        if cached_games is None or time.monotonic() - _games_cache['timestamp'] >= CACHE_TTL:
+        if cached_games is None or time.time() - _games_cache['timestamp'] >= CACHE_TTL:
             previous_games = cached_games or {}
             cached_games = {
                 platform: games if games is not None else previous_games.get(platform, [])
                 for platform, games in fetch_recent_games().items()
             }
-            _games_cache.update(data=cached_games, timestamp=time.monotonic())
+            _games_cache.update(data=cached_games, timestamp=time.time())
 
     recent_games = sorted(
         (game for games in cached_games.values() for game in games),
