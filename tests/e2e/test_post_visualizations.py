@@ -156,6 +156,9 @@ def test_astar_compares_heuristic_expansions(offline_page, app_server):
 
     viz.get_by_role('button', name='h = V* (perfect)', exact=True).click()
     expect(viz.get_by_text('h = V* (perfect) 17 expanded', exact=True)).to_be_visible()
+    expect(viz.get_by_text('A* expanded 17 nodes, all on the 16-step optimal path',
+                           exact=False)).to_be_visible()
+    expect(viz.get_by_text('zero search', exact=False)).to_have_count(0)
 
     viz.get_by_role('button', name='h = Manhattan', exact=True).click()
     expect(viz.get_by_text('h = Manhattan 44 expanded', exact=True)).to_be_visible()

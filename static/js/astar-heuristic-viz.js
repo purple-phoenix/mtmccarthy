@@ -80,9 +80,8 @@
       color: '#6366f1', hover: '#4f46e5',
       fn: (x, y) => VSTAR[key(x, y)],
       blurb: (expanded, pathLen) =>
-        `<strong>V* is the perfect heuristic: zero search.</strong> ` +
-        `Every node on the optimal path has f = g + V* = ${VSTAR[key(START.x, START.y)]}, and every node off it scores worse, ` +
-        `so A* expanded only <strong>${expanded}</strong> nodes — the ${pathLen}-step optimal path itself, and nothing else.`,
+        `<strong>V* gives A* the exact remaining cost.</strong> ` +
+        `With ties broken toward larger g, A* expanded <strong>${expanded}</strong> nodes, all on the ${pathLen}-step optimal path it found.`,
     },
   };
 
