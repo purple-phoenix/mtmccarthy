@@ -207,7 +207,13 @@ def test_chess_page_shows_games_from_both_healthy_platforms(client, chess_apis):
 def test_chess_page_keeps_both_platforms_after_cache_expires_in_outage(client, chess_apis, monkeypatch):
     assert client.get('/chess').status_code == 200
     site._games_cache['timestamp'] -= site.CACHE_TTL + 1
-    monkeypatch.setattr(site.requests, 'get', lambda *a, **k: FakeResponse(status_code=503))
+    failed_calls = []
+
+    def outage(url, **kwargs):
+        failed_calls.append(url)
+        return FakeResponse(status_code=503)
+
+    monkeypatch.setattr(site.requests, 'get', outage)
 
     response = client.get('/chess')
 
@@ -215,6 +221,9 @@ def test_chess_page_keeps_both_platforms_after_cache_expires_in_outage(client, c
     assert CHESS_COM_GAME in response.data
     assert LICHESS_GAME in response.data
     assert NO_RECENT_GAMES not in response.data
+    assert len(failed_calls) == 2
+    assert client.get('/chess').data == response.data
+    assert len(failed_calls) == 2
 
 
 @pytest.mark.parametrize('failure', ['http', 'deadline'])
@@ -224,7 +233,7 @@ def test_chess_page_keeps_last_chess_com_games_and_updates_lichess(client, chess
     release_chess_com = threading.Event()
 
     if failure == 'deadline':
-        monkeypatch.setattr(site, 'CHESS_FETCH_DEADLINE', 0.2)
+        monkeypatch.setattr(site, 'CHESS_FETCH_DEADLINE', 0.5)
 
     def chess_com_down(url, **kwargs):
         if url.startswith('https://api.chess.com/'):
@@ -280,6 +289,29 @@ def test_chess_page_replaces_last_games_with_successful_empty_response(client, c
     assert response.status_code == 200
     assert NO_RECENT_GAMES in response.data
     assert CHESS_COM_GAME not in response.data and LICHESS_GAME not in response.data
+
+
+@pytest.mark.parametrize(('url_suffix', 'body'), [
+    ('/2024/03/pgn', '<html>Archive unavailable</html>'),
+    ('/midnightconquer', '{"error": "Unavailable"}'),
+    ('/midnightconquer', SAMPLE_LICHESS_NDJSON.replace('abcd1234', 'fresh1234') + '\n{"id":'),
+], ids=['bad-pgn', 'error-json', 'truncated-ndjson'])
+def test_chess_page_keeps_last_games_when_api_returns_invalid_body(
+    client, chess_apis, monkeypatch, url_suffix, body,
+):
+    before = client.get('/chess')
+    assert CHESS_COM_GAME in before.data and LICHESS_GAME in before.data
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    healthy_get = site.requests.get
+
+    def invalid_body(url, **kwargs):
+        if url.endswith(url_suffix):
+            return FakeResponse(text=body)
+        return healthy_get(url, **kwargs)
+
+    monkeypatch.setattr(site.requests, 'get', invalid_body)
+
+    assert client.get('/chess').data == before.data
 
 
 def test_lichess_connection_error_reports_failure(monkeypatch):

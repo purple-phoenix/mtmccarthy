@@ -460,7 +460,10 @@ def fetch_chess_com_games(username='mtmccarthy14', max_games=10):
             games_response = requests.get(f"{archive_url}/pgn", headers=headers, timeout=CHESS_API_TIMEOUT)
             if games_response.status_code != 200:
                 return None
-            all_games.extend(parse_pgn_games(games_response.text))
+            archive_games = parse_pgn_games(games_response.text)
+            if not archive_games and games_response.text.strip():
+                return None
+            all_games.extend(archive_games)
 
         all_games.sort(key=_chess_game_sort_key, reverse=True)
         return all_games[:max_games]
@@ -533,34 +536,35 @@ def fetch_lichess_games(username='midnightconquer', max_games=10):
             'perfType': 'blitz,rapid,classical',
             'opening': 'true',
         }
-        
+
         response = requests.get(url, headers=headers, params=params, timeout=CHESS_API_TIMEOUT)
-        
+
         if response.status_code != 200:
             return None
-        
+
         games = []
-        for line in response.text.strip().split('\n'):
-            if line:
-                try:
-                    game_data = json.loads(line)
-                    created_at = game_data.get('createdAt')
-                    started = datetime.fromtimestamp(created_at / 1000, tz=timezone.utc) if created_at else None
-                    game = {
-                        'platform': 'Lichess',
-                        'white': game_data.get('players', {}).get('white', {}).get('user', {}).get('name', 'Unknown'),
-                        'black': game_data.get('players', {}).get('black', {}).get('user', {}).get('name', 'Unknown'),
-                        'result': get_lichess_result(game_data),
-                        'date': started.strftime('%Y.%m.%d') if started else '',
-                        'utc_time': started.time().isoformat(timespec='milliseconds') if started else '',
-                        'time_control': format_time_control(f"{game_data.get('clock', {}).get('initial', 0)}+{game_data.get('clock', {}).get('increment', 0)}") if game_data.get('clock') else 'Unknown',
-                        'opening': game_data.get('opening', {}).get('name', 'Unknown') if game_data.get('opening') else 'Unknown',
-                        'url': f"https://lichess.org/{game_data.get('id', '')}"
-                    }
-                    games.append(game)
-                except Exception:
-                    continue
-        
+        for line in response.text.splitlines():
+            if not line.strip():
+                continue
+            game_data = json.loads(line)
+            game_id = game_data.get('id')
+            if not isinstance(game_id, str) or not game_id:
+                return None
+            created_at = game_data.get('createdAt')
+            started = datetime.fromtimestamp(created_at / 1000, tz=timezone.utc) if created_at else None
+            game = {
+                'platform': 'Lichess',
+                'white': game_data.get('players', {}).get('white', {}).get('user', {}).get('name', 'Unknown'),
+                'black': game_data.get('players', {}).get('black', {}).get('user', {}).get('name', 'Unknown'),
+                'result': get_lichess_result(game_data),
+                'date': started.strftime('%Y.%m.%d') if started else '',
+                'utc_time': started.time().isoformat(timespec='milliseconds') if started else '',
+                'time_control': format_time_control(f"{game_data.get('clock', {}).get('initial', 0)}+{game_data.get('clock', {}).get('increment', 0)}") if game_data.get('clock') else 'Unknown',
+                'opening': game_data.get('opening', {}).get('name', 'Unknown') if game_data.get('opening') else 'Unknown',
+                'url': f'https://lichess.org/{game_id}',
+            }
+            games.append(game)
+
         return games
     except Exception as e:
         print(f"Error fetching Lichess games: {e}")
