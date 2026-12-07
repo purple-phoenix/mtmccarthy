@@ -4,6 +4,7 @@ date: "2026-04-11"
 category: "Homelab"
 excerpt: "My ping spikes were hitting 374ms during gaming sessions even though median latency was fine. The culprit was bufferbloat, and the fix involved flashing OpenWrt onto an old router I'd forgotten I owned."
 read_time: "12"
+search_description: "My ping spikes were hitting 374ms during gaming sessions even though median latency was fine."
 image_url: "/static/images/bufferbloat-20-grade-a-5ghz-final.png"
 ---
 

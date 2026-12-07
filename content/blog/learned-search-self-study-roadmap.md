@@ -4,6 +4,7 @@ date: "2026-07-01"
 category: "AI & Machine Learning"
 excerpt: "The optimal value function in reinforcement learning is literally the optimal heuristic for A* search. That one observation collapsed classical AI and deep RL into a single subject for me — and produced this multi-year study plan."
 read_time: "10"
+search_description: "The optimal value function in reinforcement learning is literally the optimal heuristic for A* search."
 ---
 
 Here is the observation that produced this entire plan: the optimal value function `V*(s)` from reinforcement learning is *literally* the optimal heuristic `h*(n)` for A\* search. Not analogous to it — the same mathematical object, studied by two communities that mostly don't talk to each other. Once you see that, classical heuristic search and modern deep RL stop being two subjects and become one subject viewed from two sides: how do machines learn to make good sequential decisions?
