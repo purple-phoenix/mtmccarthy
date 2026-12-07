@@ -125,18 +125,18 @@ def test_chess_com_requests_use_configured_timeout(chess_apis):
         assert kwargs.get('timeout') == site.CHESS_API_TIMEOUT
 
 
-def test_chess_com_timeout_returns_empty(monkeypatch):
+def test_chess_com_timeout_reports_failure(monkeypatch):
     def timing_out(url, **kwargs):
         raise requests.exceptions.Timeout('simulated timeout')
 
     monkeypatch.setattr(site.requests, 'get', timing_out)
-    assert site.fetch_chess_com_games() == []
+    assert site.fetch_chess_com_games() is None
 
 
-def test_chess_com_non_200_returns_empty(monkeypatch):
+def test_chess_com_non_200_reports_failure(monkeypatch):
     monkeypatch.setattr(site.requests, 'get',
                         lambda url, **kwargs: FakeResponse(status_code=503))
-    assert site.fetch_chess_com_games() == []
+    assert site.fetch_chess_com_games() is None
 
 
 def test_lichess_success_parses_games(chess_apis):
@@ -171,10 +171,11 @@ def test_lichess_formats_dates_in_utc(chess_apis, monkeypatch):
         time.tzset()
 
 
-def test_recent_games_interleaves_platforms_by_utc_time(chess_apis):
-    assert [game['white'] for game in site.fetch_recent_games()] == [
-        'midnightconquer', 'opponent2', 'rival2', 'mtmccarthy14',
-    ]
+def test_fetch_recent_games_returns_each_platforms_games(chess_apis):
+    games = site.fetch_recent_games()
+
+    assert [game['white'] for game in games['Chess.com']] == ['opponent2', 'mtmccarthy14']
+    assert [game['white'] for game in games['Lichess']] == ['midnightconquer', 'rival2']
 
 
 def test_chess_page_renders_chess_com_game_link_and_opening(client, chess_apis):
@@ -185,16 +186,112 @@ def test_chess_page_renders_chess_com_game_link_and_opening(client, chess_apis):
     assert b'Scandinavian Defense' in response.data
 
 
-def test_lichess_connection_error_returns_empty(monkeypatch):
+CHESS_COM_GAME = b'href="https://www.chess.com/game/live/987654321"'
+LICHESS_GAME = b'href="https://lichess.org/abcd1234"'
+NEW_LICHESS_GAME = b'href="https://lichess.org/fresh1234"'
+OLDER_CHESS_COM_GAME = b'href="https://www.chess.com/game/live/555222"'
+NO_RECENT_GAMES = b'No recent games found.'
+
+
+def test_chess_page_shows_games_from_both_healthy_platforms(client, chess_apis):
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    game_links = (LICHESS_GAME, CHESS_COM_GAME, b'href="https://lichess.org/efgh5678"',
+                  b'href="https://www.chess.com/game/live/123456789"')
+    positions = [response.data.index(link) for link in game_links]
+    assert positions == sorted(positions)
+    assert NO_RECENT_GAMES not in response.data
+
+
+def test_chess_page_keeps_both_platforms_after_cache_expires_in_outage(client, chess_apis, monkeypatch):
+    assert client.get('/chess').status_code == 200
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    monkeypatch.setattr(site.requests, 'get', lambda *a, **k: FakeResponse(status_code=503))
+
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    assert CHESS_COM_GAME in response.data
+    assert LICHESS_GAME in response.data
+    assert NO_RECENT_GAMES not in response.data
+
+
+@pytest.mark.parametrize('failure', ['http', 'deadline'])
+def test_chess_page_keeps_last_chess_com_games_and_updates_lichess(client, chess_apis, monkeypatch, failure):
+    assert client.get('/chess').status_code == 200
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    release_chess_com = threading.Event()
+
+    if failure == 'deadline':
+        monkeypatch.setattr(site, 'CHESS_FETCH_DEADLINE', 0.2)
+
+    def chess_com_down(url, **kwargs):
+        if url.startswith('https://api.chess.com/'):
+            if failure == 'deadline':
+                release_chess_com.wait(timeout=10)
+                return FakeResponse(json_data={'archives': []})
+            return FakeResponse(status_code=503)
+        return FakeResponse(text=SAMPLE_LICHESS_NDJSON.replace('abcd1234', 'fresh1234'))
+
+    monkeypatch.setattr(site.requests, 'get', chess_com_down)
+
+    try:
+        response = client.get('/chess')
+    finally:
+        release_chess_com.set()
+
+    assert response.status_code == 200
+    assert CHESS_COM_GAME in response.data
+    assert NEW_LICHESS_GAME in response.data
+    assert LICHESS_GAME not in response.data
+
+
+def test_chess_page_keeps_last_games_when_newest_archive_fails(client, chess_apis, monkeypatch):
+    assert client.get('/chess').status_code == 200
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    healthy_get = site.requests.get
+
+    def newest_month_fails(url, **kwargs):
+        if url.endswith('/2024/03/pgn'):
+            return FakeResponse(status_code=500)
+        if url.endswith('/2024/02/pgn'):
+            older = SAMPLE_PGN.replace('2024.03', '2024.02').replace('987654321', '555222')
+            return FakeResponse(text=older)
+        return healthy_get(url, **kwargs)
+
+    monkeypatch.setattr(site.requests, 'get', newest_month_fails)
+
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    assert CHESS_COM_GAME in response.data
+    assert LICHESS_GAME in response.data
+    assert OLDER_CHESS_COM_GAME not in response.data
+
+
+def test_chess_page_replaces_last_games_with_successful_empty_response(client, chess_apis, monkeypatch):
+    assert client.get('/chess').status_code == 200
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    monkeypatch.setattr(site.requests, 'get', lambda *a, **k: FakeResponse(json_data={'archives': []}))
+
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    assert NO_RECENT_GAMES in response.data
+    assert CHESS_COM_GAME not in response.data and LICHESS_GAME not in response.data
+
+
+def test_lichess_connection_error_reports_failure(monkeypatch):
     def failing(url, **kwargs):
         raise requests.exceptions.ConnectionError('simulated outage')
 
     monkeypatch.setattr(site.requests, 'get', failing)
-    assert site.fetch_lichess_games() == []
+    assert site.fetch_lichess_games() is None
 
 
 def test_fetch_recent_games_enforces_overall_deadline(monkeypatch):
-    """A hung platform contributes nothing; the fast one still gets through."""
+    """Report a hung platform as failed and return the fast platform's games."""
     monkeypatch.setattr(site, 'CHESS_FETCH_DEADLINE', 0.2)
 
     release_hung_fetch = threading.Event()
@@ -214,31 +311,22 @@ def test_fetch_recent_games_enforces_overall_deadline(monkeypatch):
     finally:
         release_hung_fetch.set()
 
-    assert games == fast_games
+    assert games == {'Chess.com': None, 'Lichess': fast_games}
     assert elapsed < 2, f'deadline not enforced (took {elapsed:.2f}s)'
 
 
-def test_chess_route_caches_results(client, monkeypatch):
-    fetches = []
-
-    def fake_fetch(max_games=10):
-        fetches.append(max_games)
-        return [{'platform': 'Lichess', 'white': 'a', 'black': 'b',
-                 'result': '1-0', 'date': '2024.03.01', 'time_control': '5+0',
-                 'opening': 'Sicilian', 'url': 'https://lichess.org/x'}]
-
-    monkeypatch.setattr(site, 'fetch_recent_games', fake_fetch)
-
+def test_chess_route_caches_results(client, chess_apis):
     assert client.get('/chess').status_code == 200
+    assert len(chess_apis) == 4
     assert client.get('/chess').status_code == 200
-    assert len(fetches) == 1, 'second request within TTL must hit the cache'
+    assert len(chess_apis) == 4, 'second request within TTL must hit the cache'
 
     site._games_cache['timestamp'] -= site.CACHE_TTL + 1
     assert client.get('/chess').status_code == 200
-    assert len(fetches) == 2, 'expired cache must trigger a refetch'
+    assert len(chess_apis) == 8, 'expired cache must trigger a refetch'
 
 
-def test_chess_route_caches_empty_result_on_failure(client, monkeypatch):
+def test_chess_route_does_not_retry_cold_outage_within_ttl(client, monkeypatch):
     calls = []
 
     def failing(url, **kwargs):
@@ -247,8 +335,10 @@ def test_chess_route_caches_empty_result_on_failure(client, monkeypatch):
 
     monkeypatch.setattr(site.requests, 'get', failing)
 
-    assert client.get('/chess').status_code == 200
-    assert site._games_cache['data'] == []
+    response = client.get('/chess')
+    assert response.status_code == 200
+    assert NO_RECENT_GAMES in response.data
+    assert len(calls) == 2
 
     calls.clear()
     assert client.get('/chess').status_code == 200

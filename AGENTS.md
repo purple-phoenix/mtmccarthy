@@ -40,7 +40,7 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 ## Sharp edges
 
 - Blog posts are parsed markdown cached in-process per file, invalidated by mtime (`_post_cache` in `app.py`); edits to `content/blog/*.md` show up without a restart.
-- `/chess` calls Chess.com and Lichess with per-request timeout `CHESS_API_TIMEOUT` and an overall deadline `CHESS_FETCH_DEADLINE`; results (including empty on failure) are cached for 5 minutes. To test the failure path, run with `https_proxy=http://127.0.0.1:9`.
+- `/chess` calls Chess.com and Lichess with per-request timeout `CHESS_API_TIMEOUT` and an overall deadline `CHESS_FETCH_DEADLINE`. A failed or late fetch leaves that platform's last successful games in the process cache. Both platforms wait five minutes after each refresh attempt, including failures. Test outage behavior with the mocked APIs in `tests/test_chess.py`.
 
 ## CSS / Tailwind build
 
