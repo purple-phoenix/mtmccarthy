@@ -301,7 +301,7 @@
       // Counter + progress bar
       const counter = document.createElement('div');
       counter.style.cssText = 'text-align:center;margin:12px 0 8px;font-size:15px;font-weight:600;color:#374151;';
-      counter.innerHTML = `Flow: <span style="color:#6366f1;font-size:18px;">${totalFlow}</span> / Target: <span style="color:#10b981;">${net.target}</span>`;
+      counter.innerHTML = `Flow: <span style="color:#5c5ff0;font-size:18px;">${totalFlow}</span> / Target: <span style="color:#0b825a;">${net.target}</span>`;
       panel.appendChild(counter);
 
       const pbar = document.createElement('div');
@@ -353,8 +353,8 @@
         return b;
       }
 
-      const stepBtn = mkBtn('▶ Step', '#6366f1', '#4f46e5', isDone);
-      const runBtn = mkBtn('⚡ Run All', '#3b82f6', '#2563eb', isDone);
+      const stepBtn = mkBtn('▶ Step', '#6164f1', '#4f46e5', isDone);
+      const runBtn = mkBtn('⚡ Run All', '#1c6ef5', '#2563eb', isDone);
       const resetBtn = mkBtn('↺ Reset', '#6b7280', '#4b5563', false);
 
       stepBtn.onclick = () => {
@@ -458,13 +458,15 @@
       function mkSlider(label, min, max, value, onChange) {
         const wrap = document.createElement('div');
         wrap.style.cssText = 'text-align:center;';
-        const lbl = document.createElement('div');
-        lbl.style.cssText = 'font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;';
+        const lbl = document.createElement('label');
+        lbl.htmlFor = `exam-scheduling-${label.toLowerCase()}`;
+        lbl.style.cssText = 'display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;';
         lbl.textContent = label;
         const valSpan = document.createElement('span');
         valSpan.style.cssText = 'display:inline-block;min-width:24px;font-size:20px;font-weight:bold;color:#6366f1;';
         valSpan.textContent = value;
         const input = document.createElement('input');
+        input.id = lbl.htmlFor;
         input.type = 'range'; input.min = min; input.max = max; input.value = value;
         input.style.cssText = 'width:120px;display:block;margin:4px auto;accent-color:#6366f1;';
         input.oninput = () => { valSpan.textContent = input.value; onChange(parseInt(input.value)); };
@@ -480,9 +482,9 @@
 
       const solveBtn = document.createElement('button');
       solveBtn.textContent = '🔍 Build & Solve';
-      solveBtn.style.cssText = 'padding:10px 24px;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;background:#6366f1;color:#fff;transition:background 0.2s;align-self:flex-end;';
+      solveBtn.style.cssText = 'padding:10px 24px;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;background:#6164f1;color:#fff;transition:background 0.2s;align-self:flex-end;';
       solveBtn.onmouseenter = () => { solveBtn.style.background = '#4f46e5'; };
-      solveBtn.onmouseleave = () => { solveBtn.style.background = '#6366f1'; };
+      solveBtn.onmouseleave = () => { solveBtn.style.background = '#6164f1'; };
       solveBtn.onclick = () => { solve(); render(); };
       controls.appendChild(solveBtn);
 
@@ -541,7 +543,7 @@
         panel.appendChild(msg);
       } else {
         const hint = document.createElement('div');
-        hint.style.cssText = 'text-align:center;color:#9ca3af;font-size:14px;padding:40px 0;';
+        hint.style.cssText = 'text-align:center;color:#697282;font-size:14px;padding:40px 0;';
         hint.textContent = 'Adjust the sliders and click Build & Solve to see the flow network.';
         panel.appendChild(hint);
       }

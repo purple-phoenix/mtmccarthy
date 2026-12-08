@@ -269,7 +269,7 @@
     if (phase !== 'initial') {
       const counter = document.createElement('div');
       counter.style.cssText = 'text-align:center;margin:10px 0 6px;font-size:15px;font-weight:600;color:#374151;';
-      counter.innerHTML = `Total Flow: <span style="color:#6366f1;font-size:18px;">${totalFlow}</span> / Max Flow: <span style="color:#10b981;">${MAX_FLOW_ANSWER}</span>`;
+      counter.innerHTML = `Total Flow: <span style="color:#5c5ff0;font-size:18px;">${totalFlow}</span> / Max Flow: <span style="color:#0b825a;">${MAX_FLOW_ANSWER}</span>`;
       panel.appendChild(counter);
 
       const pct = Math.round((totalFlow / MAX_FLOW_ANSWER) * 100);
@@ -313,8 +313,8 @@
       return b;
     };
 
-    const runMFBtn  = mkBtn('⚡ Run Max Flow', '#3b82f6', '#2563eb', phase !== 'initial');
-    const findCutBtn = mkBtn('✂️ Find Min Cut', '#ef4444', '#dc2626', phase !== 'maxflow');
+    const runMFBtn  = mkBtn('⚡ Run Max Flow', '#1c6ef5', '#2563eb', phase !== 'initial');
+    const findCutBtn = mkBtn('✂️ Find Min Cut', '#ea1414', '#dc2626', phase !== 'maxflow');
     const resetBtn  = mkBtn('↺ Reset', '#6b7280', '#4b5563', false);
 
     runMFBtn.onclick = () => {
@@ -340,7 +340,7 @@
 
     // Status hint
     const hint = document.createElement('div');
-    hint.style.cssText = 'text-align:center;font-size:12px;color:#9ca3af;margin-top:4px;';
+    hint.style.cssText = 'text-align:center;font-size:12px;color:#697282;margin-top:4px;';
     if (phase === 'initial') hint.textContent = 'Run max flow first, then find the min cut.';
     else if (phase === 'maxflow') hint.textContent = 'Max flow complete — click Find Min Cut to see the partition.';
     else hint.textContent = 'The red dashed edges form the minimum cut separating S (blue) from T (orange).';

@@ -260,7 +260,7 @@
     const counter = document.createElement('div');
     counter.style.cssText = 'text-align:center;margin:12px 0 8px;font-size:15px;font-weight:600;color:#374151;';
     const pct = Math.round((totalFlow / MAX_FLOW_ANSWER) * 100);
-    counter.innerHTML = `Current Total Flow: <span style="color:#6366f1;font-size:18px;">${totalFlow}</span> / Max Flow: <span style="color:#10b981;">${MAX_FLOW_ANSWER}</span>`;
+    counter.innerHTML = `Current Total Flow: <span style="color:#5c5ff0;font-size:18px;">${totalFlow}</span> / Max Flow: <span style="color:#0b825a;">${MAX_FLOW_ANSWER}</span>`;
     panel.appendChild(counter);
 
     // Progress bar
@@ -306,8 +306,8 @@
       return b;
     };
 
-    const stepBtn  = mkBtn('▶ Step',   '#6366f1', '#4f46e5', done);
-    const runBtn   = mkBtn('⚡ Run All', '#3b82f6', '#2563eb', done);
+    const stepBtn  = mkBtn('▶ Step',   '#6164f1', '#4f46e5', done);
+    const runBtn   = mkBtn('⚡ Run All', '#1c6ef5', '#2563eb', done);
     const resetBtn = mkBtn('↺ Reset',  '#6b7280', '#4b5563', false);
 
     stepBtn.onclick = () => {

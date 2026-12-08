@@ -229,9 +229,9 @@ class SecretaryProblemViz {
             return '';
         }
         const phases = [
-            { id: 'explore', name: 'Explore Phase', color: 'text-blue-600', span: this.lookSeeCount },
-            { id: 'select', name: 'Select Phase', color: 'text-orange-600', span: this.selectedIndex + 1 - this.lookSeeCount },
-            { id: 'not-seen', name: 'Not Seen', color: 'text-gray-500', span: this.numCandidates - this.selectedIndex - 1 }
+            { id: 'explore', name: 'Explore Phase', color: '#2563eb', span: this.lookSeeCount },
+            { id: 'select', name: 'Select Phase', color: '#cc4d0a', span: this.selectedIndex + 1 - this.lookSeeCount },
+            { id: 'not-seen', name: 'Not Seen', color: '#6b7280', span: this.numCandidates - this.selectedIndex - 1 }
         ].filter(phase => phase.span > 0);
 
         return phases.map((phase, i) => {
@@ -244,9 +244,9 @@ class SecretaryProblemViz {
             // (wide ones, then) on a white backing that hides the divider behind
             // it. A short last phase spills leftwards, to stay inside the grid.
             const align = last && phase.span < 8 ? 'flex-end' : 'center';
-            return `<div class="flex text-sm font-semibold ${phase.color} ${divider}" data-phase="${phase.id}"
+            return `<div class="flex text-sm font-semibold ${divider}" data-phase="${phase.id}"
                  style="grid-column: span ${phase.span}; justify-content: ${align}; padding-bottom: 0.5rem; border-bottom: 2px solid #e5e7eb; margin-bottom: 1.5rem;${reach}">
-                <span style="white-space: nowrap; padding: 0 0.25rem; background: white; position: relative; z-index: 1;">${phase.name}</span>
+                <span style="white-space: nowrap; padding: 0 0.25rem; background: white; color: ${phase.color}; position: relative; z-index: 1;">${phase.name}</span>
             </div>`;
         }).join('');
     }
@@ -330,8 +330,9 @@ class SecretaryProblemViz {
                 </div>
 
                 <div class="candidates-visualization mb-4">
-                    <h3 class="text-xl font-bold mb-4 text-gray-900">Latest Simulation</h3>
-                    <div class="candidates-grid" style="grid-template-columns: ${this.barColumns()}; padding: 0.5rem;">
+                    <h3 id="secretary-latest-simulation" class="text-xl font-bold mb-4 text-gray-900">Latest Simulation</h3>
+                    <div class="candidates-grid" tabindex="0" role="region" aria-labelledby="secretary-latest-simulation"
+                         style="grid-template-columns: ${this.barColumns()}; padding: 0.5rem;">
                         ${this.phaseLabels()}
         `;
 
@@ -339,7 +340,8 @@ class SecretaryProblemViz {
             let height = Math.max(40, candidate.score * 150); // Scale to 40-190px
             let bgColor = 'bg-gray-300';
             let borderColor = 'border-gray-400';
-            let textColor = 'text-gray-700';
+            let textClass = 'text-gray-700';
+            let textStyle = '';
             let label = '';
             let statusText = 'not seen';
             // Labels wider than a bar stay inside the grid at either end
@@ -347,7 +349,7 @@ class SecretaryProblemViz {
             
             if (idx === this.bestIndex) {
                 borderColor = 'border-2 border-yellow-400';
-                label = `<div class="absolute -top-6 text-xs font-bold text-yellow-600" style="white-space: nowrap; ${edge}">★ Best</div>`;
+                label = `<div class="absolute -top-6 text-xs font-bold" style="white-space: nowrap; color: #9e6c03; ${edge}">★ Best</div>`;
             }
             
             if (candidate.status === 'explored') {
@@ -363,7 +365,8 @@ class SecretaryProblemViz {
                 bgColor = isOptimal ? 'bg-green-400' : 'bg-orange-400';
                 borderColor = isOptimal ? 'border-green-600' : 'border-orange-600';
                 borderColor += ' border-2';
-                textColor = 'text-white font-bold';
+                textClass = 'font-bold';
+                textStyle = ' color: #404040;';
                 label += `<div class="absolute -bottom-6 text-xs font-bold" style="${edge}">SELECTED</div>`;
                 statusText = 'selected';
             }
@@ -376,8 +379,8 @@ class SecretaryProblemViz {
             html += `
                 <div class="candidate-card relative flex flex-col items-center" data-status="${candidate.status}">
                     ${label}
-                    <div class="candidate-bar ${bgColor} ${borderColor} rounded-t ${textColor} w-full flex items-center justify-center text-xs font-semibold transition-all"
-                         style="height: ${height}px; min-height: 20px;"
+                    <div class="candidate-bar ${bgColor} ${borderColor} rounded-t ${textClass} w-full flex items-center justify-center text-xs font-semibold transition-all"
+                         style="height: ${height}px; min-height: 20px;${textStyle}"
                          title="Candidate ${idx + 1}: Score ${candidate.score.toFixed(3)} (${statusText})">
                         ${showScore ? (candidate.score * 100).toFixed(0) : ''}
                     </div>
