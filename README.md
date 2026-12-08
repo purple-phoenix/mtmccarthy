@@ -81,8 +81,9 @@ pushes to `main`.
 The axe audit checks initial page states at mobile and desktop widths and fails
 on serious or critical findings. The offline run covers the chess empty state
 and blocks third-party resources. The test lists existing visualization findings
-by page, rule, and element. Hover and focus colors and post-interaction
-visualization states are outside this audit.
+by page, rule, and element. Browser tests also cover the skip link on both
+page layouts and keyboard use of the desktop Interests menu. Hover and focus
+colors and post-interaction visualization states are outside the axe audit.
 
 ## Project Structure
 
@@ -150,6 +151,10 @@ The search meta description uses `search_description` when provided and falls ba
 The sitemap description test checks every sitemap route for sentence-ending punctuation and a description of 160 characters or fewer. A few existing routes have recorded ceilings above 160 characters and can use any shorter description.
 
 An optional `image_url` supplies a hero image and must point to a real file under `static/images/`. A non-SVG hero image also becomes the post's social-share image.
+
+Before committing a photo, apply its EXIF orientation, resize it to at most 1,600 pixels on the long edge, and save a fresh copy with the capture metadata stripped. With Pillow from `requirements-dev.txt`, use `ImageOps.exif_transpose(image)`, call `thumbnail((1600, 1600), Image.Resampling.LANCZOS)`, clear `image.info` on the resulting image, and save without passing any metadata to the encoder. For travel photos, the importer below does this for you.
+
+Run `python -m pytest tests/test_image_assets.py` before committing. The test checks for capture metadata and caps each image at 500,000 bytes, with named ceilings for existing larger files. For photos of screens, check that the important text stays legible after resizing.
 
 ### Adding Projects
 
