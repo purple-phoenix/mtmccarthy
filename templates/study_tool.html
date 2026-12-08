@@ -27,6 +27,9 @@
         html { scroll-behavior: smooth; }
         body { margin: 0; background: var(--wash); color: var(--ink); font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.55; }
         a { color: inherit; }
+        .skip-link { position: fixed; top: -4rem; left: 1rem; z-index: 11; border-radius: 8px; background: var(--paper); padding: .5rem 1rem; font-weight: 650; }
+        .skip-link:focus { top: .5rem; }
+        #main-content { scroll-margin-top: 7rem; }
         .nav { background: rgba(255,255,255,.96); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
         .nav-inner { max-width: 1120px; margin: auto; min-height: 64px; padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
         .brand { color: var(--accent); font-size: 1.25rem; font-weight: 800; text-decoration: none; }
@@ -82,6 +85,7 @@
     </style>
 </head>
 <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <nav class="nav" aria-label="Primary navigation">
         <div class="nav-inner">
             <a class="brand" href="/">Matt McCarthy</a>
@@ -96,7 +100,7 @@
             <span class="privacy">✓ Answers stay in this browser · no network calls</span>
         </div>
     </header>
-    <main class="layout">
+    <main class="layout" id="main-content" tabindex="-1">
         <nav class="topic-nav" aria-label="Study topics">
             {% for nav_slug, nav_tool in tools.items() %}<a href="{{ url_for('study_tool', slug=nav_slug) }}" {% if nav_slug == slug %}aria-current="page"{% endif %}>{{ nav_tool.short_title }}</a>{% endfor %}
         </nav>
