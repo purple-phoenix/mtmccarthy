@@ -39,6 +39,7 @@
     {% endif %}
 </head>
 <body class="bg-gray-50 text-gray-900 antialiased">
+    <a href="#main-content" class="fixed -top-16 left-4 z-[60] rounded-lg bg-white px-4 py-2 font-medium text-gray-900 focus:top-2">Skip to main content</a>
     <!-- Navigation -->
     <nav class="fixed top-0 left-0 right-0 z-50 glass-effect border-b border-gray-200">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -48,20 +49,20 @@
                     <a href="/" class="text-gray-700 hover:text-purple-600 transition-colors font-medium">Home</a>
                     <a href="/about" class="text-gray-700 hover:text-purple-600 transition-colors font-medium">About</a>
                     <div class="relative group">
-                        <button class="text-gray-700 hover:text-purple-600 transition-colors font-medium flex items-center">
+                        <button type="button" id="interests-menu-button" aria-expanded="false" aria-controls="interests-menu" class="text-gray-700 hover:text-purple-600 transition-colors font-medium flex items-center">
                             Interests
-                            <i class="fas fa-chevron-down ml-1 text-xs"></i>
+                            <i class="fas fa-chevron-down ml-1 text-xs" aria-hidden="true"></i>
                         </button>
-                        <div class="absolute left-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-gray-200 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
-                            <div class="py-2">
+                        <div id="interests-menu" class="invisible absolute left-0 top-full z-50 w-48 pt-2 group-hover:visible">
+                            <div class="rounded-lg border border-gray-200 bg-white py-2 shadow-lg">
                                 <a href="/chess" class="block px-4 py-2 text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition-colors">
-                                    <i class="fas fa-chess mr-2"></i>Chess
+                                    <i class="fas fa-chess mr-2" aria-hidden="true"></i>Chess
                                 </a>
                                 <a href="/jiu-jitsu" class="block px-4 py-2 text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition-colors">
-                                    <i class="fas fa-fist-raised mr-2"></i>Jiu Jitsu
+                                    <i class="fas fa-fist-raised mr-2" aria-hidden="true"></i>Jiu Jitsu
                                 </a>
                                 <a href="/strength-training" class="block px-4 py-2 text-gray-700 hover:bg-purple-50 hover:text-purple-600 transition-colors">
-                                    <i class="fas fa-dumbbell mr-2"></i>Strength Training
+                                    <i class="fas fa-dumbbell mr-2" aria-hidden="true"></i>Strength Training
                                 </a>
                             </div>
                         </div>
@@ -86,13 +87,13 @@
                     <div class="text-gray-500 text-sm font-semibold mb-2">Interests</div>
                     <div class="pl-4 space-y-2">
                         <a href="/chess" class="block text-gray-700 hover:text-purple-600 transition-colors font-medium">
-                            <i class="fas fa-chess mr-2"></i>Chess
+                            <i class="fas fa-chess mr-2" aria-hidden="true"></i>Chess
                         </a>
                         <a href="/jiu-jitsu" class="block text-gray-700 hover:text-purple-600 transition-colors font-medium">
-                            <i class="fas fa-fist-raised mr-2"></i>Jiu Jitsu
+                            <i class="fas fa-fist-raised mr-2" aria-hidden="true"></i>Jiu Jitsu
                         </a>
                         <a href="/strength-training" class="block text-gray-700 hover:text-purple-600 transition-colors font-medium">
-                            <i class="fas fa-dumbbell mr-2"></i>Strength Training
+                            <i class="fas fa-dumbbell mr-2" aria-hidden="true"></i>Strength Training
                         </a>
                     </div>
                 </div>
@@ -106,7 +107,7 @@
     </nav>
 
     <!-- Main Content -->
-    <main class="pt-16">
+    <main class="pt-16" id="main-content" tabindex="-1">
         {% block content %}{% endblock %}
     </main>
 
@@ -161,6 +162,7 @@
             this.setAttribute('aria-expanded', String(!isHidden));
         });
     </script>
+    <script src="{{ url_for('static', filename='js/interests-menu.js') }}" defer></script>
     {% block extra_scripts %}{% endblock %}
 </body>
 </html>
