@@ -80,10 +80,10 @@ pushes to `main`.
 
 The axe audit checks initial page states at mobile and desktop widths and fails
 on serious or critical findings. The offline run covers the chess empty state
-and blocks third-party resources. The test lists existing visualization findings
-by page, rule, and element. Browser tests also cover the skip link on both
-page layouts and keyboard use of the desktop Interests menu. Hover and focus
-colors and post-interaction visualization states are outside the axe audit.
+and blocks third-party resources. The audit includes the interactive demos
+without exceptions. Browser tests also cover the skip link on both page layouts,
+keyboard use of the desktop Interests menu, and text contrast in the revealed
+min-cut result.
 
 ## Project Structure
 

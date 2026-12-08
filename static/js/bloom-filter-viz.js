@@ -135,8 +135,8 @@
       return b;
     };
 
-    const insertBtn = mkBtn('+ Insert', '#6366f1', '#4f46e5');
-    const queryBtn  = mkBtn('? Query', '#3b82f6', '#2563eb');
+    const insertBtn = mkBtn('+ Insert', '#6164f1', '#4f46e5');
+    const queryBtn  = mkBtn('? Query', '#1c6ef5', '#2563eb');
 
     const doInsert = () => {
       const v = normalize(input.value);
@@ -193,23 +193,24 @@
 
     for (let i = 0; i < M; i++) {
       const cell = document.createElement('div');
+      cell.className = 'bloom-bit-cell';
       const on = bits[i] === 1;
       const hl = highlightFor(i);
 
-      let bg = on ? '#6366f1' : '#e5e7eb';
-      let color = on ? '#ffffff' : '#9ca3af';
+      let bg = on ? '#6164f1' : '#e5e7eb';
+      let color = on ? '#ffffff' : '#606877';
       let border = '2px solid transparent';
       let shadow = 'none';
       if (hl === 'insert') { border = '2px solid #4338ca'; shadow = '0 0 0 3px rgba(99,102,241,0.25)'; }
-      else if (hl === 'hit') { bg = '#22c55e'; color = '#fff'; border = '2px solid #15803d'; shadow = '0 0 0 3px rgba(34,197,94,0.25)'; }
+      else if (hl === 'hit') { bg = '#22c55e'; color = '#404040'; border = '2px solid #15803d'; shadow = '0 0 0 3px rgba(34,197,94,0.25)'; }
       else if (hl === 'miss') { bg = '#fca5a5'; color = '#7f1d1d'; border = '2px solid #ef4444'; shadow = '0 0 0 3px rgba(239,68,68,0.25)'; }
 
-      cell.style.cssText = `position:relative;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;border-radius:8px;background:${bg};color:${color};border:${border};box-shadow:${shadow};font-family:monospace;font-weight:700;font-size:15px;transition:all 0.15s;`;
+      cell.style.cssText = `position:relative;display:flex;align-items:center;justify-content:center;border-radius:8px;background:${bg};color:${color};border:${border};box-shadow:${shadow};font-family:monospace;font-weight:700;font-size:15px;transition:all 0.15s;`;
       cell.textContent = on ? '1' : '0';
 
       const idxLabel = document.createElement('span');
+      idxLabel.className = 'bloom-bit-index';
       idxLabel.textContent = i;
-      idxLabel.style.cssText = 'position:absolute;top:1px;right:3px;font-size:8px;font-weight:400;opacity:0.6;';
       cell.appendChild(idxLabel);
 
       grid.appendChild(cell);
@@ -224,7 +225,7 @@
     const stats = document.createElement('div');
     stats.style.cssText = 'display:flex;gap:14px;justify-content:center;flex-wrap:wrap;font-size:13px;color:#374151;margin-bottom:14px;';
     const stat = (label, value) =>
-      `<span style="background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:6px 12px;"><strong style="color:#6366f1;">${value}</strong> <span style="color:#6b7280;">${label}</span></span>`;
+      `<span style="background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:6px 12px;"><strong style="color:#6164f1;">${value}</strong> <span style="color:#6b7280;">${label}</span></span>`;
     stats.innerHTML =
       stat('items (n)', n) +
       stat('bits set', `${set}/${M}`) +
@@ -236,7 +237,7 @@
     const itemsWrap = document.createElement('div');
     itemsWrap.style.cssText = 'max-width:520px;margin:0 auto 14px;text-align:center;';
     if (n === 0) {
-      itemsWrap.innerHTML = '<div style="font-size:13px;color:#9ca3af;">No items yet — insert a few words to start filling the array.</div>';
+      itemsWrap.innerHTML = '<div style="font-size:13px;color:#697282;">No items yet — insert a few words to start filling the array.</div>';
     } else {
       const label = document.createElement('div');
       label.style.cssText = 'font-size:12px;color:#6b7280;margin-bottom:6px;';
@@ -258,8 +259,9 @@
     const btnRow = document.createElement('div');
     btnRow.style.cssText = 'display:flex;gap:10px;justify-content:center;flex-wrap:wrap;';
 
-    const seedBtn = mkBtn('Seed example words', '#8b5cf6', '#7c3aed');
+    const seedBtn = mkBtn('Seed example words', '#8554f6', '#7c3aed');
     const fpBtn   = mkBtn('Find a false positive', '#f59e0b', '#d97706');
+    fpBtn.style.color = '#292929';
     const resetBtn = mkBtn('↺ Reset', '#6b7280', '#4b5563');
 
     seedBtn.onclick = () => {
@@ -286,7 +288,7 @@
     // No-false-positive hint
     if (last && last.type === 'no-fp') {
       const hint = document.createElement('div');
-      hint.style.cssText = 'text-align:center;font-size:12px;color:#9ca3af;margin-top:10px;';
+      hint.style.cssText = 'text-align:center;font-size:12px;color:#697282;margin-top:10px;';
       hint.textContent = 'No false positive among short candidates yet — insert more items to crowd the array, then try again.';
       panel.appendChild(hint);
     }
@@ -298,6 +300,36 @@
   function init() {
     const container = document.getElementById('bloom-filter-viz');
     if (!container) return;
+    const styles = document.createElement('style');
+    styles.textContent = `
+      #bloom-filter-viz .bloom-bit-index {
+        position: absolute;
+        top: 1px;
+        right: 3px;
+        font-size: 8px;
+        font-weight: 400;
+      }
+
+      #bloom-filter-viz .bloom-bit-cell {
+        aspect-ratio: 1 / 1;
+      }
+
+      @media (max-width: 480px) {
+        #bloom-filter-viz .bloom-bit-cell {
+          aspect-ratio: auto;
+          flex-direction: column;
+          min-height: 29px;
+          gap: 2px;
+          line-height: 1;
+        }
+
+        #bloom-filter-viz .bloom-bit-index {
+          position: static;
+          order: -1;
+        }
+      }
+    `;
+    document.head.appendChild(styles);
     initState();
     render(container);
   }

@@ -13,53 +13,7 @@ AXE_SCRIPT = Path(__file__).resolve().parents[2] / 'node_modules/axe-core/axe.mi
 ORIGIN = 'http://site.test'
 BLOCKING_IMPACTS = {'serious', 'critical'}
 
-# Each exception applies to one page, rule and set of generated elements.
-# Changes to the visualization scripts are outside this template/CSS audit.
-SECRETARY_EXCEPTIONS = {
-    # The renderer colors the phase label, best marker and selected bar.
-    'color-contrast': '#secretary-problem-viz :is([data-phase="select"] > span, '
-                      '.text-yellow-600, [data-status="selected"] > .candidate-bar)',
-    # The renderer creates a scrollable candidate grid without a tab stop.
-    'scrollable-region-focusable': '#secretary-problem-viz .candidates-grid',
-}
-EXCEPTIONS = {
-    '/blog/bloom-filters-probabilistic-membership': {
-        # The renderer sets inline colors on action buttons, bit indices, stats and the empty hint.
-        'color-contrast': '#bloom-filter-viz :is(button[style*="background: rgb(99, 102, 241)"], '
-                          'button[style*="background: rgb(59, 130, 246)"], '
-                          'button[style*="background: rgb(139, 92, 246)"], '
-                          'button[style*="background: rgb(245, 158, 11)"], '
-                          'span[style*="font-size: 8px"][style*="opacity: 0.6"], '
-                          'strong[style="color:#6366f1;"], div[style="font-size:13px;color:#9ca3af;"])',
-    },
-    '/blog/max-flow-exam-scheduling': {
-        # The renderer sets inline colors on the traversal buttons, solver button and empty hint.
-        'color-contrast': '#exam-scheduling-viz button[style*="background: rgb(99, 102, 241)"], '
-                          '#exam-scheduling-viz button[style*="background: rgb(59, 130, 246)"], '
-                          '#exam-scheduling-builder button[style*="background: rgb(99, 102, 241)"], '
-                          '#exam-scheduling-builder div[style*="color: rgb(156, 163, 175)"]',
-        # The three generated sliders have visible captions without programmatic labels.
-        'label': '#exam-scheduling-builder input[type="range"][min="1"]:is([max="8"], [max="4"])',
-    },
-    '/blog/max-flow-ford-fulkerson': {
-        # The renderer sets inline colors on the step and run buttons and maximum-flow value.
-        'color-contrast': '#max-flow-viz :is(button[style*="background: rgb(99, 102, 241)"], '
-                          'button[style*="background: rgb(59, 130, 246)"], span[style="color:#10b981;"])',
-    },
-    '/blog/min-cut-max-flow-theorem': {
-        # The renderer sets inline colors on the run button and initial hint.
-        'color-contrast': '#min-cut-viz :is(button[style*="background: rgb(59, 130, 246)"], '
-                          'div[style*="color: rgb(156, 163, 175)"])',
-    },
-    '/blog/secretary-problem-hiring': SECRETARY_EXCEPTIONS,
-    '/blog/secretary-problem-interview': SECRETARY_EXCEPTIONS,
-    '/blog/v-star-perfect-astar-heuristic': {
-        # The renderer sets inline colors on the Manhattan and perfect heuristic buttons and legend.
-        'color-contrast': '#astar-heuristic-viz :is(button[style*="background: rgb(59, 130, 246)"], '
-                          'button[style*="background: rgb(99, 102, 241)"], '
-                          'strong:is([style="color:#3b82f6;"], [style="color:#6366f1;"]))',
-    },
-}
+EXCEPTIONS = {}
 
 
 @pytest.fixture
@@ -145,3 +99,81 @@ def test_mobile_menu_reports_expanded_state(audit_page):
     toggle.press('Enter')
     expect(toggle).to_have_attribute('aria-expanded', 'false')
     expect(menu).to_be_hidden()
+
+
+@pytest.mark.parametrize('width', [320, 360, 390, 430])
+def test_bloom_bit_indices_do_not_overlap_values(audit_page, width):
+    page = audit_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    page.goto(ORIGIN + '/blog/bloom-filters-probabilistic-membership')
+    viz = page.locator('#bloom-filter-viz')
+    viz.get_by_role('button', name='Seed example words').click()
+    viz.get_by_role('button', name='Find a false positive').click()
+    grid = viz.locator('div[style*="grid-template-columns"]')
+    cells = grid.locator(':scope > div')
+    expect(cells).to_have_count(32)
+
+    overlapping_indices = cells.evaluate_all("""cells => cells.flatMap(cell => {
+        const digit = document.createRange();
+        digit.selectNode(cell.firstChild);
+        const value = digit.getBoundingClientRect();
+        const index = cell.querySelector('span');
+        const label = index.getBoundingClientRect();
+        const overlaps = value.left < label.right && label.left < value.right &&
+                         value.top < label.bottom && label.top < value.bottom;
+        return overlaps ? [index.textContent] : [];
+    })""")
+
+    assert overlapping_indices == []
+    assert grid.evaluate('grid => grid.scrollWidth === grid.clientWidth')
+
+
+def test_min_cut_result_text_contrast(audit_page):
+    page = audit_page
+    page.goto(ORIGIN + '/blog/min-cut-max-flow-theorem')
+    viz = page.locator('#min-cut-viz')
+    viz.get_by_role('button', name='Run Max Flow').click()
+    viz.get_by_role('button', name='Find Min Cut').click()
+    expect(viz.get_by_text('Min Cut Found', exact=False)).to_be_visible()
+    page.add_script_tag(path=AXE_SCRIPT)
+
+    findings = page.evaluate("""async () => {
+        const {violations} = await axe.run('#min-cut-viz', {runOnly: ['color-contrast']});
+        return violations.flatMap(violation => violation.nodes.map(node => node.failureSummary));
+    }""")
+
+    assert findings == []
+
+
+def test_exam_builder_sliders_have_their_visible_names(audit_page):
+    page = audit_page
+    page.goto(ORIGIN + '/blog/max-flow-exam-scheduling')
+    builder = page.locator('#exam-scheduling-builder')
+
+    for name in ('Exams', 'Rooms', 'Proctors'):
+        slider = builder.get_by_role('slider', name=name, exact=True)
+        expect(slider).to_be_visible(timeout=1000)
+        value = int(slider.input_value())
+        slider.press('ArrowRight')
+        expect(slider).to_have_value(str(value + 1))
+
+
+@pytest.mark.parametrize('path', ['/blog/secretary-problem-hiring', '/blog/secretary-problem-interview'])
+@pytest.mark.parametrize(('width', 'key', 'offset'), [
+    (390, 'ArrowRight', 'scrollLeft'),
+    (1280, 'ArrowDown', 'scrollTop'),
+], ids=['mobile', 'desktop'])
+def test_secretary_candidate_grid_scrolls_by_keyboard(audit_page, path, width, key, offset):
+    page = audit_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    page.goto(ORIGIN + path)
+    viz = page.locator('#secretary-problem-viz')
+    grid = viz.get_by_role('region', name='Latest Simulation')
+    viz.get_by_role('button', name='Reset').focus()
+
+    page.keyboard.press('Tab')
+    expect(grid).to_be_focused(timeout=1000)
+    assert grid.evaluate('(grid, offset) => grid[offset]', offset) == 0
+    page.keyboard.press(key)
+    page.wait_for_function('([grid, offset]) => grid[offset] > 0',
+                           arg=[grid.element_handle(), offset], timeout=1000)
