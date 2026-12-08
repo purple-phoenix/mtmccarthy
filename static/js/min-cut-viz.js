@@ -290,7 +290,7 @@
         <div style="font-size:14px;color:#374151;margin-bottom:6px;">
           <strong>A → C</strong> (cap 6) &nbsp;+&nbsp; <strong>B → D</strong> (cap 10) &nbsp;= &nbsp;<strong>16 = Max Flow ✓</strong>
         </div>
-        <div style="font-size:13px;color:#6b7280;">
+        <div style="font-size:13px;color:#69707e;">
           Set S = {s, A, B} &nbsp;|&nbsp; Set T = {C, D, t}
         </div>
       `;

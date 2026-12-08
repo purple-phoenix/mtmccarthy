@@ -193,6 +193,7 @@
 
     for (let i = 0; i < M; i++) {
       const cell = document.createElement('div');
+      cell.className = 'bloom-bit-cell';
       const on = bits[i] === 1;
       const hl = highlightFor(i);
 
@@ -204,12 +205,12 @@
       else if (hl === 'hit') { bg = '#22c55e'; color = '#404040'; border = '2px solid #15803d'; shadow = '0 0 0 3px rgba(34,197,94,0.25)'; }
       else if (hl === 'miss') { bg = '#fca5a5'; color = '#7f1d1d'; border = '2px solid #ef4444'; shadow = '0 0 0 3px rgba(239,68,68,0.25)'; }
 
-      cell.style.cssText = `position:relative;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;border-radius:8px;background:${bg};color:${color};border:${border};box-shadow:${shadow};font-family:monospace;font-weight:700;font-size:15px;transition:all 0.15s;`;
+      cell.style.cssText = `position:relative;display:flex;align-items:center;justify-content:center;border-radius:8px;background:${bg};color:${color};border:${border};box-shadow:${shadow};font-family:monospace;font-weight:700;font-size:15px;transition:all 0.15s;`;
       cell.textContent = on ? '1' : '0';
 
       const idxLabel = document.createElement('span');
+      idxLabel.className = 'bloom-bit-index';
       idxLabel.textContent = i;
-      idxLabel.style.cssText = 'position:absolute;top:1px;right:3px;font-size:8px;font-weight:400;';
       cell.appendChild(idxLabel);
 
       grid.appendChild(cell);
@@ -299,6 +300,36 @@
   function init() {
     const container = document.getElementById('bloom-filter-viz');
     if (!container) return;
+    const styles = document.createElement('style');
+    styles.textContent = `
+      #bloom-filter-viz .bloom-bit-index {
+        position: absolute;
+        top: 1px;
+        right: 3px;
+        font-size: 8px;
+        font-weight: 400;
+      }
+
+      #bloom-filter-viz .bloom-bit-cell {
+        aspect-ratio: 1 / 1;
+      }
+
+      @media (max-width: 480px) {
+        #bloom-filter-viz .bloom-bit-cell {
+          aspect-ratio: auto;
+          flex-direction: column;
+          min-height: 29px;
+          gap: 2px;
+          line-height: 1;
+        }
+
+        #bloom-filter-viz .bloom-bit-index {
+          position: static;
+          order: -1;
+        }
+      }
+    `;
+    document.head.appendChild(styles);
     initState();
     render(container);
   }

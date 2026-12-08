@@ -101,6 +101,50 @@ def test_mobile_menu_reports_expanded_state(audit_page):
     expect(menu).to_be_hidden()
 
 
+@pytest.mark.parametrize('width', [320, 360, 390, 430])
+def test_bloom_bit_indices_do_not_overlap_values(audit_page, width):
+    page = audit_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    page.goto(ORIGIN + '/blog/bloom-filters-probabilistic-membership')
+    viz = page.locator('#bloom-filter-viz')
+    viz.get_by_role('button', name='Seed example words').click()
+    viz.get_by_role('button', name='Find a false positive').click()
+    grid = viz.locator('div[style*="grid-template-columns"]')
+    cells = grid.locator(':scope > div')
+    expect(cells).to_have_count(32)
+
+    overlapping_indices = cells.evaluate_all("""cells => cells.flatMap(cell => {
+        const digit = document.createRange();
+        digit.selectNode(cell.firstChild);
+        const value = digit.getBoundingClientRect();
+        const index = cell.querySelector('span');
+        const label = index.getBoundingClientRect();
+        const overlaps = value.left < label.right && label.left < value.right &&
+                         value.top < label.bottom && label.top < value.bottom;
+        return overlaps ? [index.textContent] : [];
+    })""")
+
+    assert overlapping_indices == []
+    assert grid.evaluate('grid => grid.scrollWidth === grid.clientWidth')
+
+
+def test_min_cut_result_text_contrast(audit_page):
+    page = audit_page
+    page.goto(ORIGIN + '/blog/min-cut-max-flow-theorem')
+    viz = page.locator('#min-cut-viz')
+    viz.get_by_role('button', name='Run Max Flow').click()
+    viz.get_by_role('button', name='Find Min Cut').click()
+    expect(viz.get_by_text('Min Cut Found', exact=False)).to_be_visible()
+    page.add_script_tag(path=AXE_SCRIPT)
+
+    findings = page.evaluate("""async () => {
+        const {violations} = await axe.run('#min-cut-viz', {runOnly: ['color-contrast']});
+        return violations.flatMap(violation => violation.nodes.map(node => node.failureSummary));
+    }""")
+
+    assert findings == []
+
+
 def test_exam_builder_sliders_have_their_visible_names(audit_page):
     page = audit_page
     page.goto(ORIGIN + '/blog/max-flow-exam-scheduling')
