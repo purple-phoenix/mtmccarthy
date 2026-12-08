@@ -151,6 +151,10 @@ The sitemap description test checks every sitemap route for sentence-ending punc
 
 An optional `image_url` supplies a hero image and must point to a real file under `static/images/`. A non-SVG hero image also becomes the post's social-share image.
 
+Before committing a photo, apply its EXIF orientation, resize it to at most 1,600 pixels on the long edge, and save a fresh copy with the capture metadata stripped. With Pillow from `requirements-dev.txt`, use `ImageOps.exif_transpose(image)`, call `thumbnail((1600, 1600), Image.Resampling.LANCZOS)`, clear `image.info` on the resulting image, and save without passing any metadata to the encoder. For travel photos, the importer below does this for you.
+
+Run `python -m pytest tests/test_image_assets.py` before committing. The test checks for capture metadata and caps each image at 500,000 bytes, with named ceilings for existing larger files. For photos of screens, check that the important text stays legible after resizing.
+
 ### Adding Projects
 
 Edit `content/projects.json` to add or modify projects:
