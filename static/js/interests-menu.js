@@ -10,6 +10,10 @@
         if (!expanded) openedByActivation = false;
     }
 
+    // Keep CSS hover available until the disclosure handlers take over.
+    setExpanded(false);
+    panel.classList.remove('invisible', 'group-hover:visible');
+
     button.addEventListener('click', (event) => {
         // A pointer click can keep a hover-open panel open after the pointer leaves.
         openedByActivation = panel.hidden || (!openedByActivation && event.detail > 0);
@@ -27,10 +31,13 @@
     });
 
     menu.addEventListener('focusout', (event) => {
-        if (!menu.contains(event.relatedTarget)) setExpanded(false);
+        if (menu.contains(event.relatedTarget)) return;
+        // Some browsers blur the button without focusing a link on pointer press.
+        if (!event.relatedTarget && menu.matches(':hover')) return;
+        setExpanded(false);
     });
 
-    document.addEventListener('click', (event) => {
+    document.addEventListener('pointerdown', (event) => {
         if (!panel.hidden && !menu.contains(event.target)) setExpanded(false);
     });
 

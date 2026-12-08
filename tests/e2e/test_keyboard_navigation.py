@@ -111,3 +111,36 @@ def test_desktop_interests_hover_reaches_links_and_can_be_dismissed(navigation_p
     expect(chess).to_be_visible()
     page.mouse.move(0, 0)
     expect(chess).to_be_hidden()
+
+
+def test_desktop_interests_keeps_panel_open_on_internal_pointer_press(navigation_page):
+    page = navigation_page
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    assert page.goto(ORIGIN).ok
+    toggle = page.get_by_role('button', name='Interests')
+    panel = page.locator('#interests-menu')
+    chess = panel.get_by_role('link', name='Chess')
+
+    toggle.click()
+    expect(toggle).to_be_focused()
+    panel_box = panel.bounding_box()
+    page.mouse.click(panel_box['x'] + 8, panel_box['y'] + 4)
+    expect(chess).to_be_visible(timeout=1000)
+
+    page.mouse.move(0, 100)
+    expect(chess).to_be_visible()
+    page.mouse.down()
+    expect(panel).to_be_hidden()
+    page.mouse.up()
+
+
+def test_desktop_interests_can_still_be_hovered_if_script_fails(navigation_page):
+    page = navigation_page
+    page.route('**/interests-menu.js', lambda route: route.abort())
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    assert page.goto(ORIGIN).ok
+
+    chess = page.locator('nav').get_by_role('link', name='Chess')
+    expect(chess).to_be_hidden()
+    page.get_by_role('button', name='Interests').hover()
+    expect(chess).to_be_visible(timeout=1000)
