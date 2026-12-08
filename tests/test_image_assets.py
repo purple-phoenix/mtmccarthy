@@ -8,7 +8,7 @@ from PIL import ExifTags, Image, IptcImagePlugin
 
 IMAGE_DIR = Path(__file__).resolve().parents[1] / 'static' / 'images'
 MAX_IMAGE_BYTES = 500_000
-# Pin existing large assets to their current sizes so they can only get smaller.
+# Allow existing large assets up to their recorded sizes.
 LEGACY_BYTE_LIMITS = {
     'astrology-insights-feature.png': 509_409,
     'profile.jpg': 1_711_505,
@@ -47,7 +47,7 @@ def _capture_metadata(path):
         image.load()  # PNG text and EXIF can follow the image data.
         exif = image.getexif()
         tags = set(exif) | set(exif.get_ifd(ExifTags.IFD.Exif))
-        metadata = {tag.name for tag in CAPTURE_EXIF_TAGS & tags}
+        metadata = {tag.name for tag in CAPTURE_EXIF_TAGS if tag in tags}
         metadata.update(CAPTURE_METADATA_KEYS & {key.casefold() for key in image.info})
         if IptcImagePlugin.getiptcinfo(image) is not None:
             metadata.add('IPTC')
