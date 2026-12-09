@@ -9,11 +9,13 @@ import re
 import requests
 import secrets
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from threading import Lock
 from urllib.parse import unquote
 
-# Cache for chess games (5 minute TTL)
+# Last successful games by platform and the time of the latest refresh attempt.
 _games_cache = {'data': None, 'timestamp': 0}
+_games_cache_lock = Lock()
 CACHE_TTL = 300  # 5 minutes
 CHESS_API_TIMEOUT = 3  # seconds per external request
 CHESS_FETCH_DEADLINE = 8  # max seconds a page load waits for game data overall
@@ -438,38 +440,49 @@ def _chess_game_sort_key(game):
     return game.get('date', ''), game.get('utc_time', '')
 
 def fetch_chess_com_games(username='mtmccarthy14', max_games=10):
-    """Fetch recent games from Chess.com"""
+    """Fetch recent games from Chess.com, or return None on failure."""
     try:
         # Get available archives
         archives_url = f'https://api.chess.com/pub/player/{username}/games/archives'
         headers = {'User-Agent': 'MattMcCarthy.dev/1.0'}
         response = requests.get(archives_url, headers=headers, timeout=CHESS_API_TIMEOUT)
-        
+
         if response.status_code != 200:
-            return []
-        
-        archives = response.json().get('archives', [])
+            return None
+
+        archives = response.json()['archives']
+        if not isinstance(archives, list):
+            return None
+
         if not archives:
             return []
-        
-        # Get games from the most recent archives (last 2 months)
-        all_games = []
-        for archive_url in archives[-2:]:
-            try:
-                games_response = requests.get(f"{archive_url}/pgn", headers=headers, timeout=CHESS_API_TIMEOUT)
-                if games_response.status_code == 200:
-                    # Parse PGN to extract game info
-                    pgn_text = games_response.text
-                    games = parse_pgn_games(pgn_text)
-                    all_games.extend(games)
-            except Exception:
-                continue
-        
+
+        # The newest archive is required. The older one only fills spare slots.
+        all_games = _fetch_chess_com_archive(archives[-1], headers)
+        if all_games is None:
+            return None
+        if len(all_games) < max_games and len(archives) > 1:
+            older_games = _fetch_chess_com_archive(archives[-2], headers) or []
+            all_games = older_games + all_games
+
         all_games.sort(key=_chess_game_sort_key, reverse=True)
         return all_games[:max_games]
     except Exception as e:
         print(f"Error fetching Chess.com games: {e}")
-        return []
+        return None
+
+def _fetch_chess_com_archive(archive_url, headers):
+    try:
+        response = requests.get(f'{archive_url}/pgn', headers=headers, timeout=CHESS_API_TIMEOUT)
+        if response.status_code != 200:
+            return None
+        games = parse_pgn_games(response.text)
+        if not games and response.text.strip():
+            return None
+        return games
+    except Exception as e:
+        print(f"Error fetching Chess.com archive: {e}")
+        return None
 
 def parse_pgn_games(pgn_text):
     """Parse game metadata from a Chess.com PGN archive."""
@@ -522,7 +535,7 @@ def parse_pgn_games(pgn_text):
     return games
 
 def fetch_lichess_games(username='midnightconquer', max_games=10):
-    """Fetch recent games from Lichess"""
+    """Fetch recent games from Lichess, or return None on failure."""
     try:
         # Lichess public API endpoint
         url = f'https://lichess.org/api/games/user/{username}'
@@ -536,38 +549,39 @@ def fetch_lichess_games(username='midnightconquer', max_games=10):
             'perfType': 'blitz,rapid,classical',
             'opening': 'true',
         }
-        
+
         response = requests.get(url, headers=headers, params=params, timeout=CHESS_API_TIMEOUT)
-        
+
         if response.status_code != 200:
-            return []
-        
+            return None
+
         games = []
-        for line in response.text.strip().split('\n'):
-            if line:
-                try:
-                    game_data = json.loads(line)
-                    created_at = game_data.get('createdAt')
-                    started = datetime.fromtimestamp(created_at / 1000, tz=timezone.utc) if created_at else None
-                    game = {
-                        'platform': 'Lichess',
-                        'white': game_data.get('players', {}).get('white', {}).get('user', {}).get('name', 'Unknown'),
-                        'black': game_data.get('players', {}).get('black', {}).get('user', {}).get('name', 'Unknown'),
-                        'result': get_lichess_result(game_data),
-                        'date': started.strftime('%Y.%m.%d') if started else '',
-                        'utc_time': started.time().isoformat(timespec='milliseconds') if started else '',
-                        'time_control': format_time_control(f"{game_data.get('clock', {}).get('initial', 0)}+{game_data.get('clock', {}).get('increment', 0)}") if game_data.get('clock') else 'Unknown',
-                        'opening': game_data.get('opening', {}).get('name', 'Unknown') if game_data.get('opening') else 'Unknown',
-                        'url': f"https://lichess.org/{game_data.get('id', '')}"
-                    }
-                    games.append(game)
-                except Exception:
-                    continue
-        
+        for line in response.text.split('\n'):
+            if not line.strip():
+                continue
+            game_data = json.loads(line)
+            game_id = game_data.get('id')
+            if not isinstance(game_id, str) or not game_id:
+                return None
+            created_at = game_data.get('createdAt')
+            started = datetime.fromtimestamp(created_at / 1000, tz=timezone.utc) if created_at else None
+            game = {
+                'platform': 'Lichess',
+                'white': game_data.get('players', {}).get('white', {}).get('user', {}).get('name', 'Unknown'),
+                'black': game_data.get('players', {}).get('black', {}).get('user', {}).get('name', 'Unknown'),
+                'result': get_lichess_result(game_data),
+                'date': started.strftime('%Y.%m.%d') if started else '',
+                'utc_time': started.time().isoformat(timespec='milliseconds') if started else '',
+                'time_control': format_time_control(f"{game_data.get('clock', {}).get('initial', 0)}+{game_data.get('clock', {}).get('increment', 0)}") if game_data.get('clock') else 'Unknown',
+                'opening': game_data.get('opening', {}).get('name', 'Unknown') if game_data.get('opening') else 'Unknown',
+                'url': f'https://lichess.org/{game_id}',
+            }
+            games.append(game)
+
         return games
     except Exception as e:
         print(f"Error fetching Lichess games: {e}")
-        return []
+        return None
 
 def get_lichess_result(game_data):
     """Extract result from Lichess game data"""
@@ -704,43 +718,43 @@ def travel():
 def resume():
     return render_template('resume.html')
 
-def fetch_recent_games(max_games=10):
-    """Fetch recent games from both platforms in parallel with a hard deadline.
-
-    Returns whatever arrived in time; a slow or unreachable API just
-    contributes no games, so the page always renders promptly.
-    """
+def fetch_recent_games():
+    """Return each platform's games, using None for failures and missed deadlines."""
     executor = ThreadPoolExecutor(max_workers=2)
-    futures = [
-        executor.submit(fetch_chess_com_games, 'mtmccarthy14', 5),
-        executor.submit(fetch_lichess_games, 'midnightconquer', 5),
-    ]
-    deadline = time.monotonic() + CHESS_FETCH_DEADLINE
-    all_games = []
-    for future in futures:
-        try:
-            all_games.extend(future.result(timeout=max(0, deadline - time.monotonic())))
-        except Exception as e:
-            print(f"Error fetching chess games: {e}")
-    executor.shutdown(wait=False, cancel_futures=True)
-
-    all_games.sort(key=_chess_game_sort_key, reverse=True)
-    return all_games[:max_games]
+    try:
+        futures = {
+            'Chess.com': executor.submit(fetch_chess_com_games, max_games=5),
+            'Lichess': executor.submit(fetch_lichess_games, max_games=5),
+        }
+        completed, _ = wait(futures.values(), timeout=CHESS_FETCH_DEADLINE)
+        results = dict.fromkeys(futures)
+        for platform, future in futures.items():
+            if future in completed:
+                try:
+                    results[platform] = future.result()
+                except Exception as e:
+                    print(f"Error fetching {platform} games: {e}")
+        return results
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 @app.route('/chess')
 def chess():
-    # Check cache (empty results are cached too, so a down API
-    # isn't re-queried on every request)
-    current_time = time.time()
-    if _games_cache['data'] is not None and (current_time - _games_cache['timestamp']) < CACHE_TTL:
-        recent_games = _games_cache['data']
-    else:
-        recent_games = fetch_recent_games(max_games=10)
+    # Concurrent page loads share one refresh, even during an outage.
+    with _games_cache_lock:
+        cached_games = _games_cache['data']
+        if cached_games is None or time.time() - _games_cache['timestamp'] >= CACHE_TTL:
+            previous_games = cached_games or {}
+            cached_games = {
+                platform: games if games is not None else previous_games.get(platform, [])
+                for platform, games in fetch_recent_games().items()
+            }
+            _games_cache.update(data=cached_games, timestamp=time.time())
 
-        # Update cache
-        _games_cache['data'] = recent_games
-        _games_cache['timestamp'] = current_time
-
+    recent_games = sorted(
+        (game for games in cached_games.values() for game in games),
+        key=_chess_game_sort_key, reverse=True,
+    )
     return render_template('chess.html', recent_games=recent_games)
 
 @app.route('/jiu-jitsu')

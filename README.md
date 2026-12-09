@@ -15,7 +15,7 @@ A modern, professional personal website built with Flask featuring a blog, proje
 
 ## Tech Stack
 
-- **Backend**: Python 3.8+, Flask
+- **Backend**: Python 3.10+, Flask
 - **Frontend**: HTML5, Tailwind CSS, JavaScript
 - **Content**: Markdown for blog posts, JSON for projects
 - **Icons**: Font Awesome
