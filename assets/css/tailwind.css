@@ -38,6 +38,12 @@ a.bg-white.rounded-xl {
 a.bg-white.rounded-xl:hover {
     text-decoration: none;
 }
+/* Underline the non-interactive Read More cue when the card's stretched
+   heading link is hovered or focused, without reacting to the category badge. */
+article:has(.blog-card-link:hover) .blog-card-cta,
+article:has(.blog-card-link:focus-visible) .blog-card-cta {
+    text-decoration: underline;
+}
 /* Blog Content Styling */
 .blog-content {
     font-size: 1.125rem;

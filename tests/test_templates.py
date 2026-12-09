@@ -1,4 +1,64 @@
 """Rendering of blog post pages, with and without a hero image."""
+from html.parser import HTMLParser
+
+
+class _BlogCardParser(HTMLParser):
+    """Collect links, headings, images, and Read More cues inside <article> cards."""
+
+    def __init__(self):
+        super().__init__()
+        self.cards = []
+        self._card = None
+        self._in_h2 = False
+        self._current_link = None
+        self._current_span = None
+
+    def handle_starttag(self, tag, attrs):
+        attr_map = dict(attrs)
+        if tag == 'article':
+            self._card = {'links': [], 'images': [], 'spans': []}
+        elif self._card is not None:
+            if tag == 'h2':
+                self._in_h2 = True
+            elif tag == 'a':
+                self._current_link = {
+                    'href': attr_map.get('href', ''),
+                    'in_h2': self._in_h2,
+                    'text': [],
+                }
+            elif tag == 'img':
+                self._card['images'].append(attr_map)
+            elif tag == 'span':
+                self._current_span = {'attrs': attr_map, 'text': []}
+
+    def handle_endtag(self, tag):
+        if self._card is None:
+            return
+        if tag == 'article':
+            self.cards.append(self._card)
+            self._card = None
+        elif tag == 'h2':
+            self._in_h2 = False
+        elif tag == 'a' and self._current_link is not None:
+            self._current_link['text'] = ''.join(self._current_link['text']).strip()
+            self._card['links'].append(self._current_link)
+            self._current_link = None
+        elif tag == 'span' and self._current_span is not None:
+            self._current_span['text'] = ''.join(self._current_span['text']).strip()
+            self._card['spans'].append(self._current_span)
+            self._current_span = None
+
+    def handle_data(self, data):
+        if self._current_link is not None:
+            self._current_link['text'].append(data)
+        if self._current_span is not None:
+            self._current_span['text'].append(data)
+
+
+def _parse_cards(html):
+    parser = _BlogCardParser()
+    parser.feed(html)
+    return parser.cards
 
 
 def test_post_with_hero_image_renders_img(client, make_post):
@@ -99,3 +159,52 @@ def test_series_hub_and_ordered_post_navigation(client, make_post, monkeypatch):
 
 def test_unknown_blog_series_returns_404(client):
     assert client.get('/blog/series/not-a-series').status_code == 404
+
+
+def test_blog_cards_have_single_article_link_and_optional_category_link(client, make_post):
+    make_post('with-image', title='With Image', date='2024-05-03',
+              image_url='/static/images/profile.jpg', category='Testing')
+    make_post('without-image', title='Without Image', date='2024-05-02',
+              image_url=None, category='Testing')
+    make_post('without-category', title='Without Category', date='2024-05-01',
+              image_url=None, category=None)
+
+    index_cards = _parse_cards(client.get('/blog').get_data(as_text=True))
+    assert len(index_cards) == 3
+
+    expected = [
+        ('with-image', 'With Image', 'Testing', True),
+        ('without-image', 'Without Image', 'Testing', False),
+        ('without-category', 'Without Category', None, False),
+    ]
+    for card, (slug, title, category, has_image) in zip(index_cards, expected):
+        article_links = [link for link in card['links'] if link['href'] == f'/blog/{slug}']
+        assert len(article_links) == 1
+        assert article_links[0]['in_h2'] is True
+        assert article_links[0]['text'] == title
+
+        if category is None:
+            assert len(card['links']) == 1
+        else:
+            assert len(card['links']) == 2
+            cat_links = [link for link in card['links'] if link['href'] == '/blog/category/testing']
+            assert len(cat_links) == 1
+            assert cat_links[0]['text'] == category
+
+        assert not any('Read More' in link['text'] for link in card['links'])
+        read_more_spans = [span for span in card['spans'] if 'Read More →' in span['text']]
+        assert len(read_more_spans) == 1
+        assert read_more_spans[0]['attrs'].get('aria-hidden') == 'true'
+
+        if has_image:
+            assert len(card['images']) == 1
+            assert card['images'][0].get('alt') == ''
+        else:
+            assert card['images'] == []
+
+    category_cards = _parse_cards(client.get('/blog/category/testing').get_data(as_text=True))
+    assert len(category_cards) == 2
+    for card in category_cards:
+        assert len(card['links']) == 2
+        assert sum(1 for link in card['links'] if link['in_h2']) == 1
+        assert not any('Read More' in link['text'] for link in card['links'])

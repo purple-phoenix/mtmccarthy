@@ -59,14 +59,15 @@ def blog_dir(tmp_path, monkeypatch):
 def make_post(blog_dir):
     """Write a markdown post with front matter into the temp blog dir."""
     def _make(slug, title='A Post', date='2024-05-01', image_url=None,
-              body='Hello **world**.', extra_front_matter=()):
+              body='Hello **world**.', category='Testing', extra_front_matter=()):
         lines = [
             f'title: "{title}"',
             f'date: "{date}"',
-            'category: "Testing"',
             'excerpt: "An excerpt"',
             'read_time: "3"',
         ]
+        if category is not None:
+            lines.append(f'category: "{category}"')
         if image_url:
             lines.append(f'image_url: "{image_url}"')
         lines.extend(extra_front_matter)
