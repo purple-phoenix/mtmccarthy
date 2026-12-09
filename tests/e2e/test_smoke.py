@@ -192,3 +192,153 @@ def test_study_tool_checks_answers_without_external_requests(page, app_server, s
 
     assert external_requests == []
     assert errors == []
+
+
+def test_study_count_accepts_equivalent_numbers(offline_page, app_server):
+    page, errors = offline_page
+    page.goto(f'{app_server}/study/bayesian-networks')
+    exercise = page.locator('form.exercise').first
+    field = exercise.get_by_label('Minimum number of parameters')
+    button = exercise.get_by_role('button')
+    feedback = exercise.get_by_role('status')
+
+    for answer in ('024', '24.0', '24.00', '2.4e1', '24e0', '2.4E1'):
+        field.fill(answer)
+        button.click()
+        assert feedback.inner_text().startswith('Correct.'), answer
+
+    for answer in ('+24', ' 24 ', '24.'):
+        field.fill('')
+        field.press_sequentially(answer)
+        button.click()
+        assert feedback.inner_text().startswith('Correct.'), answer
+
+    for answer in ('25', '0', '24.000000000000001'):
+        field.fill(answer)
+        button.click()
+        assert feedback.inner_text().startswith('Not quite.'), answer
+    assert errors == []
+
+
+def test_study_count_replaces_stale_feedback_on_resubmit(offline_page, app_server):
+    page, errors = offline_page
+    page.goto(f'{app_server}/study/bayesian-networks')
+    exercise = page.locator('form.exercise').first
+    field = exercise.get_by_label('Minimum number of parameters')
+    button = exercise.get_by_role('button')
+    feedback = exercise.get_by_role('status')
+
+    for answer, type_answer, verdict in (
+        ('24.5', False, 'Check the number.'),
+        ('-1', False, 'Check the number.'),
+        ('-24', False, 'Check the number.'),
+        ('e', True, 'Check the number.'),
+        ('24-', True, 'Check the number.'),
+        ('2+3+3+4+4+8', True, 'Check the number.'),
+        ('', False, 'Finish every field first.'),
+        ('   ', True, 'Finish every field first.'),
+    ):
+        field.fill('24')
+        button.click()
+        assert feedback.inner_text().startswith('Correct.')
+
+        if type_answer:
+            field.fill('')
+            field.press_sequentially(answer)
+        else:
+            field.fill(answer)
+        button.click()
+        assert feedback.inner_text().startswith(verdict), answer
+        assert 'independent parameters' not in feedback.inner_text()
+
+    field.fill('24')
+    button.click()
+    assert feedback.inner_text().startswith('Correct.')
+    assert errors == []
+
+
+def test_study_matrix_accepts_equivalent_tuples(offline_page, app_server):
+    page, errors = offline_page
+    page.goto(f'{app_server}/study/bayes-nash-equilibrium')
+    exercise = page.locator('form.exercise').first
+    cells = exercise.locator('.matrix-input').all()
+    button = exercise.get_by_role('button')
+    feedback = exercise.get_by_role('status')
+    for cell, answer in zip(cells, (
+        '3, (2, 0)', '2, (2, 3)', '2, (1, 0)', '1, (1, 3)',
+        '0, (0, 2)', '1, (0, 1)', '1, (3, 2)', '2, (3, 1)',
+    )):
+        cell.fill(answer)
+    button.click()
+    assert feedback.inner_text().startswith('Correct.')
+
+    for answer in (
+        '(3, (2, 0))', '3, [2, 0]', '[3, (2, 0)]', '  3 , ( 2 , 0 )  ',
+        '3.0, (2, 0)', '3.0, (2.0, 0.0)', '6/2, (2, 0)', '+3, (2, 0)',
+        '03, (2, 0)', '(+6 / 2, [4/2, -0])',
+    ):
+        cells[0].fill(answer)
+        button.click()
+        assert feedback.inner_text().startswith('Correct.'), answer
+
+    for answer in (
+        '2,(2,0)', '3,(0,2)', '3,(2,1)', '5/2,(2,0)', '3.00000000000000001,(2,0)',
+    ):
+        cells[0].fill(answer)
+        button.click()
+        assert feedback.inner_text().startswith('Not quite.'), answer
+    assert errors == []
+
+
+def test_study_matrix_replaces_grade_for_blank_or_malformed_cells(offline_page, app_server):
+    page, errors = offline_page
+    page.goto(f'{app_server}/study/bayes-nash-equilibrium')
+    exercise = page.locator('form.exercise').first
+    cells = exercise.locator('.matrix-input').all()
+    button = exercise.get_by_role('button')
+    feedback = exercise.get_by_role('status')
+    for cell in cells:
+        cell.fill(cell.get_attribute('data-answer'))
+    button.click()
+    assert feedback.inner_text().startswith('Correct.')
+
+    for answer in ('   ', ''):
+        cells[0].fill(answer)
+        button.click()
+        assert feedback.inner_text() == 'Finish every field first. Your work has not been graded yet.'
+
+    for answer in (
+        '(2, 0), 3', '[3, (2, 0))', '3, (2, 0]', '3, 2, 0',
+        '3; (2, 0)', '3 / (2, 0)', '3: (2, 0)', '3 (2, 0)',
+        '3·,(2,0)', '3,(2,0) extra', '6/0,(2,0)', '0x3,(2,0)',
+        '3,(2 e0,0)', '3,(2,)',
+    ):
+        cells[0].fill(answer)
+        button.click()
+        assert feedback.inner_text().startswith('Check the format.'), answer
+        assert 'Average only' not in feedback.inner_text()
+
+    cells[0].fill('3,(2,0)')
+    button.click()
+    assert feedback.inner_text().startswith('Correct.')
+    assert errors == []
+
+
+def test_study_feedback_displays_full_comparison(offline_page, app_server):
+    page, errors = offline_page
+    page.goto(f'{app_server}/study/constraint-satisfaction')
+    exercise = page.locator('form.exercise').first
+    button = exercise.get_by_role('button')
+    feedback = exercise.get_by_role('status')
+    button.click()
+    assert feedback.inner_text().startswith('Finish every field first.')
+
+    for answer, verdict in (('a', 'Not quite.'), ('c', 'Correct.'), ('b', 'Not quite.')):
+        exercise.locator(f'input[value="{answer}"]').check()
+        button.click()
+        assert feedback.inner_text() == (
+            f'{verdict} AC-3 removes 3 from A and 1 from B for A<B; '
+            'it removes 3 from B and 1 from C for B<C. Rechecking affected arcs then leaves '
+            'A={1}, B={2}, C={3}. Every domain is a singleton, so no search remains.'
+        )
+    assert errors == []

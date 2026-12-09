@@ -192,16 +192,96 @@
     <script>
         (() => {
             const normalize = value => String(value || '').toLowerCase().replace(/[\s·]/g, '').replace(/[\[\]]/g, '');
+
+            function decimalKey(value) {
+                const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:e([+-]?\d+))?$/i.exec(value);
+                if (!match) return null;
+                const [, sign, whole = '', afterPoint = '', withoutWhole = '', exponent = '0'] = match;
+                const fraction = afterPoint || withoutWhole;
+                const digits = (whole + fraction).replace(/^0+/, '');
+                if (!digits) return '0';
+                // Compare decimal spellings without rounding nearby values to the same answer.
+                const significant = digits.replace(/0+$/, '');
+                const scale = BigInt(exponent) + BigInt(digits.length - significant.length - fraction.length);
+                return (sign === '-' ? '-' : '') + significant + 'e' + scale;
+            }
+
+            function payoffKey(value) {
+                const ratio = /^([+-]?\d+)\s*\/\s*([+-]?\d+)$/.exec(value);
+                if (!ratio) return decimalKey(value);
+                const numerator = BigInt(ratio[1]);
+                const denominator = BigInt(ratio[2]);
+                if (denominator === 0n) return null;
+                // A fraction with a remainder is valid input and differs from every integer key.
+                if (numerator % denominator !== 0n) return value;
+                return decimalKey(String(numerator / denominator));
+            }
+
+            function unwrapTuple(value) {
+                if ((value.startsWith('(') && value.endsWith(')')) ||
+                    (value.startsWith('[') && value.endsWith(']'))) {
+                    return value.slice(1, -1).trim();
+                }
+                return null;
+            }
+
+            function matrixKey(value) {
+                const cell = unwrapTuple(value) ?? value;
+                const comma = cell.indexOf(',');
+                if (comma < 0) return null;
+                const pair = unwrapTuple(cell.slice(comma + 1).trim());
+                if (pair === null) return null;
+                const parts = [cell.slice(0, comma), ...pair.split(',')];
+                if (parts.length !== 3) return null;
+                const keys = parts.map(part => payoffKey(part.trim()));
+                return keys.includes(null) ? null : keys.join(',');
+            }
+
             document.querySelectorAll('.exercise').forEach(form => {
+                const feedback = form.querySelector('.feedback');
+                const showFeedback = (correct, title, detail) => {
+                    feedback.className = correct ? 'feedback correct' : 'feedback incorrect';
+                    const heading = document.createElement('strong');
+                    heading.textContent = title;
+                    feedback.replaceChildren(heading, ' ' + detail);
+                    feedback.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                };
+
+                form.addEventListener('input', event => {
+                    if (event.target.matches('input[type="number"], .matrix-input')) {
+                        feedback.className = 'feedback';
+                        feedback.replaceChildren();
+                    }
+                });
+                // Native number constraints can block submit before the grader sees the answer.
+                form.addEventListener('invalid', event => {
+                    if (event.target.type !== 'number') return;
+                    event.preventDefault();
+                    event.target.focus();
+                    showFeedback(false, 'Check the number.', event.target.validationMessage);
+                }, true);
+
                 form.addEventListener('submit', event => {
                     event.preventDefault();
                     const fields = [...form.querySelectorAll('[data-answer]')];
                     const radioNames = new Set(fields.filter(field => field.type === 'radio').map(field => field.name));
                     let complete = true;
+                    let malformedMatrix = false;
                     let correct = true;
                     fields.filter(field => field.type !== 'radio').forEach(field => {
-                        if (!field.value) complete = false;
-                        if (normalize(field.value) !== normalize(field.dataset.answer)) correct = false;
+                        const value = field.value.trim();
+                        const expected = field.dataset.answer;
+                        if (!value) {
+                            complete = false;
+                        } else if (field.type === 'number') {
+                            if (decimalKey(value) !== decimalKey(expected)) correct = false;
+                        } else if (field.matches('.matrix-input')) {
+                            const key = matrixKey(value);
+                            if (key === null) malformedMatrix = true;
+                            if (key !== matrixKey(expected)) correct = false;
+                        } else if (normalize(value) !== normalize(expected)) {
+                            correct = false;
+                        }
                     });
                     radioNames.forEach(name => {
                         const expectedField = form.querySelector(`input[name="${name}"][data-answer]`);
@@ -209,18 +289,13 @@
                         if (!chosen) complete = false;
                         if (!chosen || normalize(chosen.value) !== normalize(expectedField.dataset.answer)) correct = false;
                     });
-                    const feedback = form.querySelector('.feedback');
                     if (!complete) {
-                        feedback.className = 'feedback incorrect';
-                        feedback.innerHTML = '<strong>Finish every field first.</strong> Your work has not been graded yet.';
-                    } else if (correct) {
-                        feedback.className = 'feedback correct';
-                        feedback.innerHTML = '<strong>Correct.</strong> ' + form.dataset.explanation;
+                        showFeedback(false, 'Finish every field first.', 'Your work has not been graded yet.');
+                    } else if (malformedMatrix) {
+                        showFeedback(false, 'Check the format.', 'Enter each cell as a payoff and a pair, like 4, (5, 6).');
                     } else {
-                        feedback.className = 'feedback incorrect';
-                        feedback.innerHTML = '<strong>Not quite.</strong> ' + form.dataset.explanation;
+                        showFeedback(correct, correct ? 'Correct.' : 'Not quite.', form.dataset.explanation);
                     }
-                    feedback.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 });
             });
         })();
