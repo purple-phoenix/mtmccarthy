@@ -23,7 +23,7 @@ def navigation_page(page, client):
         route.fulfill(status=response.status_code, content_type=response.content_type,
                       body=response.data)
 
-    page.route('**/*', serve)
+    page.context.route('**/*', serve)
     return page
 
 
@@ -507,3 +507,110 @@ def test_blog_card_banner_image_secondary_click_hits_image_element(navigation_pa
     }
     # Exposed accessible links remain only the category badge and article heading.
     expect(card.get_by_role('link')).to_have_count(2)
+
+
+def _card_ax_links(page, card_locator):
+    """Return all non-ignored link nodes and their accessible names in a card's Chromium AX tree."""
+    card_locator.evaluate("el => el.setAttribute('data-ax-probe', 'target')")
+    cdp = page.context.new_cdp_session(page)
+    try:
+        cdp.send('Accessibility.enable')
+        evaluated = cdp.send('Runtime.evaluate', {
+            'expression': "document.querySelector('[data-ax-probe=\"target\"]')",
+        })
+        object_id = evaluated['result']['objectId']
+        response = cdp.send('Accessibility.queryAXTree', {
+            'objectId': object_id,
+            'role': 'link',
+        })
+        links = []
+        for node in response.get('nodes', []):
+            if node.get('ignored'):
+                continue
+            role = (node.get('role') or {}).get('value')
+            if role != 'link':
+                continue
+            name = ((node.get('name') or {}).get('value') or '').strip()
+            links.append({'role': role, 'name': name})
+        return links
+    finally:
+        cdp.detach()
+        card_locator.evaluate("el => el.removeAttribute('data-ax-probe')")
+
+
+@pytest.mark.parametrize('path', ['/blog', '/blog/category/security'])
+@pytest.mark.parametrize('width', [390, 1280])
+def test_blog_card_banner_cmd_click_exposes_no_unnamed_link(navigation_page, path, width):
+    page = navigation_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    assert page.goto(ORIGIN + path, wait_until='load').ok
+
+    card = page.locator('main article:has(div.h-48 img)').first
+    banner_img = card.locator('div.h-48 img')
+    expect(banner_img).to_be_visible()
+    assert banner_img.evaluate('img => img.complete && img.naturalWidth > 0')
+    article_href = card.locator('h2 a').get_attribute('href')
+
+    banner_img.evaluate("el => el.scrollIntoView({block: 'center'})")
+    box = banner_img.bounding_box()
+    assert box is not None and box['width'] > 0 and box['height'] > 0
+    cx = box['x'] + box['width'] / 2
+    cy = box['y'] + box['height'] / 2
+
+    # Cmd-click on macOS / Ctrl-click on Linux opens the article in a new tab and focuses the banner link.
+    with page.context.expect_page() as popup_info:
+        page.keyboard.down('ControlOrMeta')
+        try:
+            page.mouse.click(cx, cy)
+        finally:
+            page.keyboard.up('ControlOrMeta')
+    popup = popup_info.value
+    try:
+        popup.wait_for_url(ORIGIN + article_href)
+        assert urlsplit(popup.url).path == article_href
+    finally:
+        popup.close()
+
+    assert urlsplit(page.url).path == path
+    ax_links = _card_ax_links(page, card)
+    assert ax_links
+    assert all(link['name'] != '' for link in ax_links), f'Found unnamed link in AX tree: {ax_links}'
+
+
+@pytest.mark.parametrize('path', ['/blog', '/blog/category/security'])
+@pytest.mark.parametrize('width', [390, 1280])
+def test_blog_card_date_and_read_time_are_selectable_and_do_not_navigate(navigation_page, path, width):
+    page = navigation_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    assert page.goto(ORIGIN + path, wait_until='load').ok
+
+    card = page.locator('main article').first
+    date_span = card.locator('div.p-6 > div.flex').first.locator('span').first
+    read_time_span = card.locator('span', has_text='min read').first
+
+    nav_requests = []
+    page.on('request', lambda req: nav_requests.append(req.url) if req.is_navigation_request() else None)
+
+    for label, locator in (('date', date_span), ('read time', read_time_span)):
+        locator.evaluate("el => el.scrollIntoView({block: 'center'})")
+        box = locator.bounding_box()
+        assert box is not None and box['width'] > 10 and box['height'] > 0, label
+        expected_text = locator.inner_text().strip()
+        assert expected_text != '', label
+
+        # Clicking the metadata text must not navigate.
+        page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        assert urlsplit(page.url).path == path, label
+        assert nav_requests == [], (label, nav_requests)
+
+        # Dragging across the metadata text must select text and not navigate.
+        page.evaluate('() => window.getSelection().removeAllRanges()')
+        drag_y = box['y'] + box['height'] / 2
+        page.mouse.move(box['x'] + 2, drag_y)
+        page.mouse.down()
+        page.mouse.move(box['x'] + box['width'] - 2, drag_y, steps=5)
+        page.mouse.up()
+        selected = page.evaluate('() => window.getSelection().toString().trim()')
+        assert selected != '' and selected in expected_text, (label, selected, expected_text)
+        assert urlsplit(page.url).path == path, label
+        assert nav_requests == [], (label, nav_requests)

@@ -2,15 +2,15 @@
 <article class="relative bg-white rounded-xl shadow-lg overflow-hidden hover-lift border border-gray-100">
     <div class="h-48 bg-gradient-to-br from-purple-400 to-blue-500 overflow-hidden">
         {% if post.image_url %}
-        <a href="/blog/{{ post.slug }}" tabindex="-1" aria-hidden="true" class="blog-card-banner relative z-10 block w-full h-full">
+        <a href="/blog/{{ post.slug }}" tabindex="-1" aria-hidden="true" aria-label="{{ post.title }}" class="blog-card-banner relative z-10 block w-full h-full">
             <img src="{{ post.image_url }}" alt="" class="w-full h-full object-cover" onerror="this.style.display='none'">
         </a>
         {% endif %}
     </div>
     <div class="p-6">
         <div class="flex items-center text-sm text-gray-500 mb-3">
-            <i class="far fa-calendar mr-2" aria-hidden="true"></i>
-            <span>{{ post.date.strftime('%B %d, %Y') }}</span>
+            <i class="far fa-calendar mr-2 relative z-10" aria-hidden="true"></i>
+            <span class="relative z-10">{{ post.date.strftime('%B %d, %Y') }}</span>
             {% if post.category %}
             <a href="/blog/category/{{ post.category|category_slug }}" class="relative z-10 ml-4 px-2 py-1 bg-purple-100 text-purple-700 rounded text-xs hover:bg-purple-200 focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2 transition-colors">{{ post.category }}</a>
             {% endif %}
@@ -28,7 +28,7 @@
                 Read More →
             </span>
             {% if post.read_time %}
-            <span class="text-sm text-gray-500">
+            <span class="relative z-10 text-sm text-gray-500">
                 <i class="far fa-clock" aria-hidden="true"></i> {{ post.read_time }} min read
             </span>
             {% endif %}

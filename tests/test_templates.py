@@ -26,6 +26,7 @@ class _BlogCardParser(HTMLParser):
                     'in_h2': self._in_h2,
                     'tabindex': attr_map.get('tabindex'),
                     'aria_hidden': attr_map.get('aria-hidden'),
+                    'aria_label': attr_map.get('aria-label'),
                     'has_img': False,
                     'text': [],
                 }
@@ -211,6 +212,7 @@ def test_blog_cards_have_single_article_link_and_optional_category_link(client, 
             assert card['images'][0].get('alt') == ''
             assert len(hidden_links) == 1
             assert hidden_links[0]['href'] == f'/blog/{slug}'
+            assert hidden_links[0]['aria_label'] == title
             assert hidden_links[0]['has_img'] is True
         else:
             assert card['images'] == []
