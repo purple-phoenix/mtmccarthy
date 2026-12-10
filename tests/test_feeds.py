@@ -70,7 +70,14 @@ def test_feed_contains_only_published_posts_newest_first(client, blog_content, p
     assert "cook's" not in xml
 
 
-def test_sitemap_lists_public_pages_once(client, blog_content, publication_origin):
+def test_sitemap_lists_public_pages_once(client, blog_content, publication_origin, monkeypatch):
+    monkeypatch.setitem(site.BLOG_SERIES, 'notes-series', {
+        'title': 'Notes Series',
+        'eyebrow': 'A {count_word}-part notes series',
+        'description': 'Available synthetic series for sitemap coverage.',
+        'post_slugs': ['alpha', 'zulu'],
+    })
+
     response = client.get('/sitemap.xml')
     assert response.status_code == 200
     assert response.mimetype == 'application/xml'
@@ -91,11 +98,12 @@ def test_sitemap_lists_public_pages_once(client, blog_content, publication_origi
         '/blog/category/food-drink',
         '/blog/category/notes',
         *(f'/study/{slug}' for slug in site.STUDY_TOOLS),
-        *(f'/blog/series/{slug}' for slug in site.BLOG_SERIES),
+        '/blog/series/notes-series',
         *(f'/projects/{p["slug"]}' for p in projects if p.get('slug')),
     ]
     expected = {f'{ORIGIN}{path}' for path in paths}
     assert not expected.difference(counts)
+    assert f'{ORIGIN}/blog/series/astroai-building-for-trust' not in counts
     assert f'{ORIGIN}/blog/unpublished' not in counts
     assert f'{ORIGIN}/blog/category/draft-only' not in counts
 

@@ -54,7 +54,7 @@ TRAVEL_FILE = 'content/travel.json'
 BLOG_SERIES = {
     'astroai-building-for-trust': {
         'title': 'Building AstroAI for Trust and User Value',
-        'eyebrow': 'A five-part product-building series',
+        'eyebrow': 'A {count_word}-part product-building series',
         'description': ('How I approached trust, delivery evidence, human-reviewed content, '
                         'product valuation, and beta-first growth while building AstroAI.'),
         'post_slugs': [
@@ -65,6 +65,19 @@ BLOG_SERIES = {
             'from-feature-output-to-user-value',
         ],
     },
+}
+
+_SERIES_COUNT_WORDS = {
+    1: 'one',
+    2: 'two',
+    3: 'three',
+    4: 'four',
+    5: 'five',
+    6: 'six',
+    7: 'seven',
+    8: 'eight',
+    9: 'nine',
+    10: 'ten',
 }
 
 # Parsed blog posts keyed by file path, invalidated per-file by mtime so
@@ -249,17 +262,25 @@ def get_blog_categories(posts=None):
     return dict(sorted(categories.items(), key=lambda item: item[1]['name'].lower()))
 
 def get_blog_series(slug, posts=None):
-    """Return series metadata with its available posts in editorial order."""
+    """Return series metadata with available posts in editorial order, or None if empty."""
     config = BLOG_SERIES.get(slug)
     if not config:
         return None
     if posts is None:
         posts = load_blog_posts()
     posts_by_slug = {post['slug']: post for post in posts}
+    available_posts = [posts_by_slug[post_slug] for post_slug in config['post_slugs']
+                       if post_slug in posts_by_slug]
+    if not available_posts:
+        return None
+    count_word = _SERIES_COUNT_WORDS.get(len(available_posts), str(len(available_posts)))
     series = dict(config)
     series['slug'] = slug
-    series['posts'] = [posts_by_slug[post_slug] for post_slug in config['post_slugs']
-                       if post_slug in posts_by_slug]
+    series['posts'] = available_posts
+    series['count_word'] = count_word
+    eyebrow = config.get('eyebrow', '')
+    if '{count_word}' in eyebrow:
+        series['eyebrow'] = eyebrow.replace('{count_word}', count_word)
     return series
 
 # Strengths a case study can demonstrate, keyed as used in projects.json.
@@ -644,14 +665,21 @@ def blog_post(slug):
     next_post = posts[current_index - 1] if current_index > 0 else None
 
     series = None
+    series_part = None
     series_prev = None
     series_next = None
     for series_slug, config in BLOG_SERIES.items():
         if slug not in config['post_slugs']:
             continue
         series = get_blog_series(series_slug, posts)
-        series_index = next(i for i, item in enumerate(series['posts'])
-                            if item['slug'] == slug)
+        if not series:
+            continue
+        series_index = next((i for i, item in enumerate(series['posts'])
+                             if item['slug'] == slug), None)
+        if series_index is None:
+            series = None
+            continue
+        series_part = series_index + 1
         if series_index > 0:
             series_prev = series['posts'][series_index - 1]
         if series_index < len(series['posts']) - 1:
@@ -660,7 +688,8 @@ def blog_post(slug):
 
     return render_template('blog_post.html', post=post, prev_post=prev_post,
                            next_post=next_post, series=series,
-                           series_prev=series_prev, series_next=series_next)
+                           series_part=series_part, series_prev=series_prev,
+                           series_next=series_next)
 
 @app.route('/projects')
 def projects():
@@ -809,9 +838,11 @@ def sitemap_xml():
 
     for slug in BLOG_SERIES:
         series = get_blog_series(slug, posts)
-        newest = max((p['date'] for p in series['posts']), default=None)
+        if not series:
+            continue
+        newest = max(p['date'] for p in series['posts'])
         pages.append({'loc': f'{SITE_URL}/blog/series/{slug}',
-                      'lastmod': newest.strftime('%Y-%m-%d') if newest else None})
+                      'lastmod': newest.strftime('%Y-%m-%d')})
 
     xml = render_template('sitemap.xml', pages=pages)
     return Response(xml, mimetype='application/xml')
