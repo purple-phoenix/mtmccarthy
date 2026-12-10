@@ -313,11 +313,11 @@ def test_blog_card_has_two_distinct_keyboard_stops_and_enter_navigates(navigatio
     assert stop2['rect']['width'] < stop2['cardRect']['width']
     assert stop2['rect']['height'] < stop2['cardRect']['height']
 
-    # Next Tab leaves card 0 and lands in card 1.
+    # Next Tab leaves card 0 and lands on card 1's first exposed link (skipping any banner wrapper).
     page.keyboard.press('Tab')
     stop3 = _active_focus_snapshot(page)
     assert stop3['cardIndex'] == 1
-    expect(second_card.locator('a').first).to_be_focused()
+    expect(second_card.get_by_role('link').first).to_be_focused()
 
     # Enter on category link issues a real navigation request (even on the same category page).
     first_category_link.focus()
@@ -455,3 +455,55 @@ def test_blog_card_variants_missing_broken_image_and_no_category(navigation_page
     with page.expect_navigation(wait_until='load'):
         _click_element_center(page, page.locator('main article').nth(3).get_by_text('Read More →'))
     assert urlsplit(page.url).path == '/blog/no-category-card'
+
+
+@pytest.mark.parametrize('path', ['/blog', '/blog/category/testing'])
+@pytest.mark.parametrize('width', [390, 1280])
+def test_blog_card_banner_image_secondary_click_hits_image_element(navigation_page, make_post, path, width):
+    make_post('image-backed-post', title='Image Backed Post', date='2024-05-02',
+              image_url='/static/images/profile.jpg', category='Testing')
+
+    page = navigation_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    assert page.goto(ORIGIN + path, wait_until='load').ok
+
+    card = page.locator('main article').first
+    banner_img = card.locator('div.h-48 img')
+    expect(banner_img).to_be_visible()
+    assert banner_img.evaluate('img => img.complete && img.naturalWidth > 0')
+
+    banner_img.evaluate("el => el.scrollIntoView({block: 'center'})")
+    box = banner_img.bounding_box()
+    assert box is not None and box['width'] > 0 and box['height'] > 0
+    cx = box['x'] + box['width'] / 2
+    cy = box['y'] + box['height'] / 2
+
+    page.evaluate("""() => {
+        window.__lastContextTarget = null;
+        document.addEventListener('contextmenu', event => {
+            event.preventDefault();
+            const target = event.target;
+            const link = target && target.closest ? target.closest('a') : null;
+            window.__lastContextTarget = {
+                tag: target ? target.tagName.toLowerCase() : null,
+                src: target && target.getAttribute ? target.getAttribute('src') : null,
+                linkHref: link ? link.getAttribute('href') : null,
+            };
+        }, {capture: true, once: true});
+    }""")
+
+    hit_tag = page.evaluate("""([x, y]) => {
+        const el = document.elementFromPoint(x, y);
+        return el ? el.tagName.toLowerCase() : null;
+    }""", [cx, cy])
+    page.mouse.click(cx, cy, button='right')
+    target_info = page.evaluate('() => window.__lastContextTarget')
+
+    assert hit_tag == 'img'
+    assert target_info == {
+        'tag': 'img',
+        'src': '/static/images/profile.jpg',
+        'linkHref': '/blog/image-backed-post',
+    }
+    # Exposed accessible links remain only the category badge and article heading.
+    expect(card.get_by_role('link')).to_have_count(2)

@@ -24,10 +24,15 @@ class _BlogCardParser(HTMLParser):
                 self._current_link = {
                     'href': attr_map.get('href', ''),
                     'in_h2': self._in_h2,
+                    'tabindex': attr_map.get('tabindex'),
+                    'aria_hidden': attr_map.get('aria-hidden'),
+                    'has_img': False,
                     'text': [],
                 }
             elif tag == 'img':
                 self._card['images'].append(attr_map)
+                if self._current_link is not None:
+                    self._current_link['has_img'] = True
             elif tag == 'span':
                 self._current_span = {'attrs': attr_map, 'text': []}
 
@@ -178,33 +183,51 @@ def test_blog_cards_have_single_article_link_and_optional_category_link(client, 
         ('without-category', 'Without Category', None, False),
     ]
     for card, (slug, title, category, has_image) in zip(index_cards, expected):
-        article_links = [link for link in card['links'] if link['href'] == f'/blog/{slug}']
+        exposed_links = [
+            link for link in card['links']
+            if link['aria_hidden'] != 'true' and link['tabindex'] != '-1'
+        ]
+        hidden_links = [
+            link for link in card['links']
+            if link['aria_hidden'] == 'true' and link['tabindex'] == '-1'
+        ]
+        assert len(exposed_links) + len(hidden_links) == len(card['links'])
+
+        article_links = [link for link in exposed_links if link['href'] == f'/blog/{slug}']
         assert len(article_links) == 1
         assert article_links[0]['in_h2'] is True
         assert article_links[0]['text'] == title
 
         if category is None:
-            assert len(card['links']) == 1
+            assert len(exposed_links) == 1
         else:
-            assert len(card['links']) == 2
-            cat_links = [link for link in card['links'] if link['href'] == '/blog/category/testing']
+            assert len(exposed_links) == 2
+            cat_links = [link for link in exposed_links if link['href'] == '/blog/category/testing']
             assert len(cat_links) == 1
             assert cat_links[0]['text'] == category
+
+        if has_image:
+            assert len(card['images']) == 1
+            assert card['images'][0].get('alt') == ''
+            assert len(hidden_links) == 1
+            assert hidden_links[0]['href'] == f'/blog/{slug}'
+            assert hidden_links[0]['has_img'] is True
+        else:
+            assert card['images'] == []
+            assert hidden_links == []
 
         assert not any('Read More' in link['text'] for link in card['links'])
         read_more_spans = [span for span in card['spans'] if 'Read More →' in span['text']]
         assert len(read_more_spans) == 1
         assert read_more_spans[0]['attrs'].get('aria-hidden') == 'true'
 
-        if has_image:
-            assert len(card['images']) == 1
-            assert card['images'][0].get('alt') == ''
-        else:
-            assert card['images'] == []
-
     category_cards = _parse_cards(client.get('/blog/category/testing').get_data(as_text=True))
     assert len(category_cards) == 2
     for card in category_cards:
-        assert len(card['links']) == 2
-        assert sum(1 for link in card['links'] if link['in_h2']) == 1
+        exposed_links = [
+            link for link in card['links']
+            if link['aria_hidden'] != 'true' and link['tabindex'] != '-1'
+        ]
+        assert len(exposed_links) == 2
+        assert sum(1 for link in exposed_links if link['in_h2']) == 1
         assert not any('Read More' in link['text'] for link in card['links'])

@@ -2,7 +2,9 @@
 <article class="relative bg-white rounded-xl shadow-lg overflow-hidden hover-lift border border-gray-100">
     <div class="h-48 bg-gradient-to-br from-purple-400 to-blue-500 overflow-hidden">
         {% if post.image_url %}
-        <img src="{{ post.image_url }}" alt="" class="w-full h-full object-cover" onerror="this.style.display='none'">
+        <a href="/blog/{{ post.slug }}" tabindex="-1" aria-hidden="true" class="blog-card-banner relative z-10 block w-full h-full">
+            <img src="{{ post.image_url }}" alt="" class="w-full h-full object-cover" onerror="this.style.display='none'">
+        </a>
         {% endif %}
     </div>
     <div class="p-6">
