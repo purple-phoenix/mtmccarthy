@@ -60,6 +60,13 @@ def _active_link_info(page, cdp):
             }
             parent = parent.parentElement;
         }
+        const nav = document.querySelector('nav');
+        const navBottom = nav ? nav.getBoundingClientRect().bottom : 0;
+        const viewportClipped = [];
+        if (focusRect.top < navBottom - 0.5) viewportClipped.push('behind-header');
+        if (focusRect.bottom > window.innerHeight + 0.5) viewportClipped.push('below-viewport');
+        if (focusRect.left < -0.5) viewportClipped.push('left-viewport');
+        if (focusRect.right > window.innerWidth + 0.5) viewportClipped.push('right-viewport');
         return {
             tag: el.tagName,
             href: el.getAttribute('href') || '',
@@ -68,6 +75,7 @@ def _active_link_info(page, cdp):
             outlineStyle: style.outlineStyle,
             outlineWidth: outlineWidth,
             clippedEdges: [...new Set(clippedEdges)],
+            viewportClipped: viewportClipped,
             insideAriaHidden: Boolean(el.closest('[aria-hidden="true"]')),
         };
     }""")
@@ -129,11 +137,18 @@ def test_home_project_cards_tab_order_and_names(project_cards_page, width):
             card_expected.append((project['demo_url'], 'Live site', f"Live site: {project['title']}"))
         if project.get('paper_url'):
             card_expected.append((project['paper_url'], 'Paper', f"Paper: {project['title']}"))
-        card_expected.append((
-            f"/projects/{project['slug']}",
-            'Case study',
-            f"Case study: {project['title']}",
-        ))
+        if project.get('case_study'):
+            card_expected.append((
+                f"/projects/{project['slug']}",
+                'Case study',
+                f"Case study: {project['title']}",
+            ))
+        elif project.get('slug'):
+            card_expected.append((
+                f"/projects/{project['slug']}",
+                'Project details',
+                f"Project details: {project['title']}",
+            ))
         expected_per_card.append(card_expected)
 
     assert len(stops) == sum(len(items) for items in expected_per_card)
@@ -226,6 +241,36 @@ def test_projects_page_cards_tab_order_and_names(project_cards_page, width):
         assert not stop_info['insideAriaHidden']
 
 
+def test_featured_non_case_study_card_tab_order_and_name(project_cards_page, tmp_path, monkeypatch):
+    import json
+
+    projects_path = tmp_path / 'projects.json'
+    projects_path.write_text(json.dumps([{
+        'slug': 'sample-tool',
+        'title': 'Sample Tool',
+        'description': 'A featured project without a case study or banner image.',
+        'tags': ['Python'],
+        'featured': True,
+        'demo_url': 'https://example.com/sample-tool',
+    }]), encoding='utf-8')
+    monkeypatch.setattr(site, 'PROJECTS_FILE', str(projects_path))
+
+    page = project_cards_page
+    page.set_viewport_size({'width': 390, 'height': 800})
+    assert page.goto(ORIGIN + '/').ok
+    cdp = page.context.new_cdp_session(page)
+
+    page.get_by_role('link', name='Learn more about me').focus()
+    stop = page.get_by_role('link', name='All Case Studies & Projects')
+    stops = _tab_until_locator(page, cdp, stop, 'main section:nth-of-type(3) .grid > div')
+
+    assert [(s['href'], s['text'], s['axName']) for s in stops] == [
+        ('https://example.com/sample-tool', 'Live site', 'Live site: Sample Tool'),
+        ('/projects/sample-tool', 'Project details', 'Project details: Sample Tool'),
+    ]
+    assert all(s['axName'].startswith(s['text']) and not s['insideAriaHidden'] for s in stops)
+
+
 @pytest.mark.parametrize('path', ['/', '/projects'])
 @pytest.mark.parametrize('width', [390, 1280], ids=['mobile', 'desktop'])
 def test_project_card_links_have_visible_unclipped_focus(project_cards_page, path, width):
@@ -235,30 +280,63 @@ def test_project_card_links_have_visible_unclipped_focus(project_cards_page, pat
     cdp = page.context.new_cdp_session(page)
 
     if path == '/':
-        card_links = page.locator('main section:nth-of-type(3) .grid > div a')
+        before_anchor = page.get_by_role('link', name='Learn more about me')
+        after_anchor = page.get_by_role('link', name='All Case Studies & Projects')
+        card_selector = 'main section:nth-of-type(3) .grid > div'
     else:
-        card_links = page.locator(
-            'main section:nth-of-type(3) article a, main section:nth-of-type(4) .grid > div a'
+        before_anchor = page.locator('#strength-agents a').last
+        after_anchor = page.get_by_role('link', name='Get In Touch')
+        card_selector = 'main section:nth-of-type(3) article, main section:nth-of-type(4) .grid > div'
+
+    def assert_visible_focus(info, direction, forced_colors):
+        assert info['clippedEdges'] == [], (
+            f"{path} ({width}px, {direction}, forced_colors={forced_colors}) "
+            f"{info['axName']} clipped by overflow ancestor: {info['clippedEdges']}"
         )
-    count = card_links.count()
-    assert count > 0
+        assert info['viewportClipped'] == [], (
+            f"{path} ({width}px, {direction}, forced_colors={forced_colors}) "
+            f"{info['axName']} obscured or clipped at viewport/header: {info['viewportClipped']}"
+        )
+        if forced_colors == 'none':
+            assert info['boxShadow'] != 'none', f"Missing focus ring on {info['axName']}"
+        else:
+            assert info['outlineStyle'] == 'solid'
+            assert info['outlineWidth'] >= 2.0
 
     for forced_colors in ('none', 'active'):
         page.emulate_media(forced_colors=forced_colors)
-        for index in range(count):
-            link = card_links.nth(index)
-            link.scroll_into_view_if_needed()
-            link.focus()
-            info = _active_link_info(page, cdp)
-            assert info['clippedEdges'] == [], (
-                f"{path} ({width}px, forced_colors={forced_colors}) link #{index} "
-                f"({info['axName']}) clipped on {info['clippedEdges']}"
+
+        # Forward Tab from before the project card section through every card link
+        before_anchor.focus()
+        forward_count = 0
+        for _ in range(80):
+            page.keyboard.press('Tab')
+            if after_anchor.evaluate('el => el === document.activeElement'):
+                break
+            in_card = page.evaluate(
+                '(sel) => Array.from(document.querySelectorAll(sel)).some(c => c.contains(document.activeElement))',
+                card_selector,
             )
-            if forced_colors == 'none':
-                assert info['boxShadow'] != 'none', f"Missing focus ring on {info['axName']}"
-            else:
-                assert info['outlineStyle'] == 'solid'
-                assert info['outlineWidth'] >= 2.0
+            assert in_card, f'Forward Tab left card section unexpectedly on {path}'
+            assert_visible_focus(_active_link_info(page, cdp), 'Tab', forced_colors)
+            forward_count += 1
+        assert forward_count > 0
+
+        # Backward Shift+Tab from after the project card section back through every card link
+        after_anchor.focus()
+        backward_count = 0
+        for _ in range(80):
+            page.keyboard.press('Shift+Tab')
+            if before_anchor.evaluate('el => el === document.activeElement'):
+                break
+            in_card = page.evaluate(
+                '(sel) => Array.from(document.querySelectorAll(sel)).some(c => c.contains(document.activeElement))',
+                card_selector,
+            )
+            assert in_card, f'Shift+Tab left card section unexpectedly on {path}'
+            assert_visible_focus(_active_link_info(page, cdp), 'Shift+Tab', forced_colors)
+            backward_count += 1
+        assert backward_count == forward_count
 
 
 def _drag_select_element(page, locator):

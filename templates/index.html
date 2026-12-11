@@ -117,26 +117,26 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-4">
                         {% if project.github_url %}
-                        <a href="{{ project.github_url }}" target="_blank" aria-label="Code: {{ project.title }}" class="rounded text-gray-600 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
+                        <a href="{{ project.github_url }}" target="_blank" aria-label="Code: {{ project.title }}" class="rounded scroll-mt-24 scroll-mb-6 text-gray-600 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
                             <i class="fab fa-github" aria-hidden="true"></i> Code
                         </a>
                         {% endif %}
                         {% if project.demo_url %}
-                        <a href="{{ project.demo_url }}" target="_blank" rel="noopener" aria-label="Live site: {{ project.title }}" class="rounded text-gray-600 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
+                        <a href="{{ project.demo_url }}" target="_blank" rel="noopener" aria-label="Live site: {{ project.title }}" class="rounded scroll-mt-24 scroll-mb-6 text-gray-600 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
                             <i class="fas fa-external-link-alt" aria-hidden="true"></i> Live site
                         </a>
                         {% endif %}
                         {% if project.paper_url %}
-                        <a href="{{ project.paper_url }}" target="_blank" aria-label="Paper: {{ project.title }}" class="rounded text-gray-600 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
+                        <a href="{{ project.paper_url }}" target="_blank" aria-label="Paper: {{ project.title }}" class="rounded scroll-mt-24 scroll-mb-6 text-gray-600 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
                             <i class="fas fa-file-pdf" aria-hidden="true"></i> Paper
                         </a>
                         {% endif %}
                         {% if project.case_study %}
-                        <a href="/projects/{{ project.slug }}" aria-label="Case study: {{ project.title }}" class="rounded text-purple-700 font-semibold hover:underline ml-auto focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
+                        <a href="/projects/{{ project.slug }}" aria-label="Case study: {{ project.title }}" class="rounded scroll-mt-24 scroll-mb-6 text-purple-700 font-semibold hover:underline ml-auto focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
                             Case study <i class="fas fa-arrow-right" aria-hidden="true"></i>
                         </a>
                         {% elif project.slug %}
-                        <a href="/projects/{{ project.slug }}" aria-label="Project details: {{ project.title }}" class="rounded text-purple-700 font-semibold hover:underline ml-auto focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
+                        <a href="/projects/{{ project.slug }}" aria-label="Project details: {{ project.title }}" class="rounded scroll-mt-24 scroll-mb-6 text-purple-700 font-semibold hover:underline ml-auto focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
                             Project details <i class="fas fa-arrow-right" aria-hidden="true"></i>
                         </a>
                         {% endif %}

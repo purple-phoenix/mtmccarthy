@@ -291,7 +291,8 @@ def test_project_cards_expose_each_destination_once_with_project_names(client):
     for project in featured_projects:
         detail = [l for l in home_card_links if l['href'] == f"/projects/{project['slug']}"]
         assert len(detail) == 1
-        assert detail[0]['aria_label'] == f"Case study: {project['title']}"
+        prefix = 'Case study' if project.get('case_study') else 'Project details'
+        assert detail[0]['aria_label'] == f"{prefix}: {project['title']}"
 
     projects_html = client.get('/projects').get_data(as_text=True)
     case_studies_section = projects_html.split('<!-- Case Studies -->', 1)[1].split('<!-- Other Projects -->', 1)[0]
