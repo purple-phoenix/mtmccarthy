@@ -207,3 +207,105 @@ def test_related_projects_render(client, projects_file):
     text = page_text(client, '/projects/study')
     assert 'Related case studies' in text
     assert '/projects/other' in text
+
+
+def _extract_links(fragment):
+    """Return a list of dicts with href, aria_label, and text for each <a> in fragment."""
+    from html.parser import HTMLParser
+
+    class LinkCollector(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.links = []
+            self._current = None
+
+        def handle_starttag(self, tag, attrs):
+            if tag == 'a':
+                attr_map = dict(attrs)
+                self._current = {
+                    'href': attr_map.get('href', ''),
+                    'aria_label': attr_map.get('aria-label', ''),
+                    'parts': [],
+                    'has_img': False,
+                }
+            elif tag == 'img' and self._current is not None:
+                self._current['has_img'] = True
+
+        def handle_data(self, data):
+            if self._current is not None:
+                self._current['parts'].append(data)
+
+        def handle_endtag(self, tag):
+            if tag == 'a' and self._current is not None:
+                text = ' '.join(''.join(self._current['parts']).split())
+                self.links.append({
+                    'href': self._current['href'],
+                    'aria_label': self._current['aria_label'],
+                    'text': text,
+                    'has_img': self._current['has_img'],
+                })
+                self._current = None
+
+    parser = LinkCollector()
+    parser.feed(fragment)
+    return parser.links
+
+
+def test_featured_non_case_study_project_keeps_one_named_detail_link(client, projects_file):
+    projects_file([{
+        'slug': 'sample-tool',
+        'title': 'Sample Tool',
+        'description': 'A featured project without a case study or image.',
+        'tags': ['Python'],
+        'featured': True,
+        'demo_url': 'https://example.com/sample-tool',
+    }])
+
+    body = client.get('/').get_data(as_text=True)
+    featured_section = body.split('<!-- Featured Projects -->', 1)[1].split('<!-- Latest Blog Posts -->', 1)[0]
+    links = _extract_links(featured_section)
+    detail_links = [link for link in links if link['href'] == '/projects/sample-tool']
+    demo_links = [link for link in links if link['href'] == 'https://example.com/sample-tool']
+
+    assert len(detail_links) == 1
+    assert detail_links[0]['text']
+    assert detail_links[0]['aria_label'].startswith(detail_links[0]['text'])
+    assert 'Sample Tool' in detail_links[0]['aria_label']
+    assert len(demo_links) == 1
+    assert demo_links[0]['aria_label'] == 'Live site: Sample Tool'
+
+
+def test_project_cards_expose_each_destination_once_with_project_names(client):
+    home_html = client.get('/').get_data(as_text=True)
+    featured_section = home_html.split('<!-- Featured Projects -->', 1)[1].split('<!-- Latest Blog Posts -->', 1)[0]
+    home_card_links = [
+        link for link in _extract_links(featured_section)
+        if link['href'] != '/projects'
+    ]
+    featured_projects = [p for p in real_projects() if p.get('featured')]
+    assert len(home_card_links) == sum(
+        1 + bool(p.get('github_url')) + bool(p.get('demo_url')) + bool(p.get('paper_url'))
+        for p in featured_projects
+    )
+    assert all(not link['has_img'] for link in home_card_links)
+    for project in featured_projects:
+        detail = [l for l in home_card_links if l['href'] == f"/projects/{project['slug']}"]
+        assert len(detail) == 1
+        assert detail[0]['aria_label'] == f"Case study: {project['title']}"
+
+    projects_html = client.get('/projects').get_data(as_text=True)
+    case_studies_section = projects_html.split('<!-- Case Studies -->', 1)[1].split('<!-- Other Projects -->', 1)[0]
+    other_section = projects_html.split('<!-- Other Projects -->', 1)[1].split('<!-- CTA Section -->', 1)[0]
+
+    cs_links = _extract_links(case_studies_section)
+    for study in case_studies():
+        detail = [l for l in cs_links if l['href'] == f"/projects/{study['slug']}"]
+        assert len(detail) == 1
+        assert detail[0]['aria_label'] == f"Read the case study: {study['title']}"
+
+    other_links = _extract_links(other_section)
+    assert all(not link['has_img'] for link in other_links)
+    for project in [p for p in real_projects() if not p.get('case_study')]:
+        detail = [l for l in other_links if l['href'] == f"/projects/{project['slug']}"]
+        assert len(detail) == 1
+        assert detail[0]['text'] == project['title']
