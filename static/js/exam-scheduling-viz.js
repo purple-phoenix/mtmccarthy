@@ -6,9 +6,9 @@
 
   // ── Color palette (matches other viz) ───────────────────────────────────────
   const COLORS = {
-    source:      { fill: '#dcfce7', stroke: '#16a34a', text: '#16a34a' },
-    sink:        { fill: '#fce7f3', stroke: '#db2777', text: '#db2777' },
-    exam:        { fill: '#e0e7ff', stroke: '#6366f1', text: '#6366f1' },
+    source:      { fill: '#dcfce7', stroke: '#16a34a', text: '#15803d' },
+    sink:        { fill: '#fce7f3', stroke: '#db2777', text: '#be185d' },
+    exam:        { fill: '#e0e7ff', stroke: '#6366f1', text: '#4f46e5' },
     room:        { fill: '#fef3c7', stroke: '#d97706', text: '#b45309' },
     proctor:     { fill: '#dbeafe', stroke: '#2563eb', text: '#1d4ed8' },
     highlight:   { fill: '#fff7ed', stroke: '#f97316', text: '#c2410c' },
@@ -214,7 +214,7 @@
       lbl.setAttribute('x', mx + ox); lbl.setAttribute('y', my + oy + 1);
       lbl.setAttribute('text-anchor', 'middle'); lbl.setAttribute('dominant-baseline', 'middle');
       lbl.setAttribute('font-size', '9'); lbl.setAttribute('font-family', 'monospace');
-      lbl.setAttribute('fill', highlighted ? '#ea580c' : f > 0 ? '#1d4ed8' : '#6b7280');
+      lbl.setAttribute('fill', highlighted ? COLORS.highlight.text : f > 0 ? '#1d4ed8' : '#6b7280');
       lbl.textContent = lblText;
       svg.appendChild(lbl);
     }
