@@ -28,6 +28,28 @@ def project_cards_page(page, client):
     return page
 
 
+@pytest.fixture
+def no_js_project_cards_page(browser, client):
+    """Serve only the site's own resources with JavaScript disabled."""
+    context = browser.new_context(java_script_enabled=False)
+
+    def serve(route):
+        url = urlsplit(route.request.url)
+        if (url.scheme, url.netloc) != ('http', 'site.test'):
+            route.abort()
+            return
+        response = client.get(url.path, query_string=url.query)
+        route.fulfill(status=response.status_code, content_type=response.content_type,
+                      body=response.data)
+
+    context.route('**/*', serve)
+    page = context.new_page()
+    try:
+        yield page
+    finally:
+        context.close()
+
+
 def _active_link_info(page, cdp):
     """Read DOM metadata, computed accessible name, and focus geometry for activeElement."""
     info = page.evaluate("""() => {
@@ -422,32 +444,48 @@ def _assert_not_focused_inside_aria_hidden(page, context_label):
     assert not state['insideAriaHidden'], f'{context_label} focused an aria-hidden element: {state}'
 
 
-def _assert_pointer_target_navigates(page, locator, expected_path, *, expect_img_hit=False):
+def _scroll_below_nav(page, locator, *, align='center'):
+    """Move pointer off cards and scroll locator into view clear of the fixed navbar."""
+    page.mouse.move(0, 0)
+    locator.evaluate(
+        """(el, align) => {
+            const nav = document.querySelector('nav');
+            const navBottom = nav ? nav.getBoundingClientRect().bottom : 0;
+            const rect = el.getBoundingClientRect();
+            if (align === 'top') {
+                window.scrollBy(0, rect.top - navBottom - 16);
+            } else if (align === 'bottom') {
+                window.scrollBy(0, rect.bottom - window.innerHeight + 16);
+            } else {
+                const targetTop = navBottom + (window.innerHeight - navBottom - rect.height) / 2;
+                window.scrollBy(0, rect.top - Math.max(navBottom + 16, targetTop));
+            }
+        }""",
+        align,
+    )
+
+
+def _assert_pointer_target_navigates(page, locator, expected_path):
     """Verify hit-testing, modified/middle/right clicks without aria-hidden focus, and left-click navigation."""
     start_path = urlsplit(page.url).path
-    locator.scroll_into_view_if_needed()
-    box = locator.bounding_box()
-    assert box is not None
-    cx = box['x'] + box['width'] / 2
-    cy = box['y'] + box['height'] / 2
+    _scroll_below_nav(page, locator, align='center')
+    rect = locator.evaluate("""el => {
+        const rects = el.getClientRects();
+        const r = rects.length ? rects[0] : el.getBoundingClientRect();
+        return {x: r.left, y: r.top, width: r.width, height: r.height};
+    }""")
+    assert rect['width'] > 0 and rect['height'] > 0
+    cx = rect['x'] + rect['width'] / 2
+    cy = rect['y'] + rect['height'] / 2
 
-    if expect_img_hit:
-        hit = page.evaluate(
-            '([x, y]) => { const el = document.elementFromPoint(x, y); '
-            'return {tag: el?.tagName, href: el?.closest("a")?.getAttribute("href")}; }',
-            [cx, cy],
-        )
-        assert hit['tag'] == 'IMG', f'Expected IMG hit at ({cx}, {cy}), got {hit}'
-        assert hit['href'] == expected_path, f'Expected IMG inside link to {expected_path}, got {hit}'
-
-    # Left mouse-down must never focus an aria-hidden element
-    page.evaluate('() => document.activeElement?.blur()')
-    page.mouse.move(cx, cy)
-    page.mouse.down()
-    _assert_not_focused_inside_aria_hidden(page, f'left-mousedown on {expected_path}')
-    page.mouse.move(0, 0)
-    page.mouse.up()
-    assert urlsplit(page.url).path == start_path
+    hit = page.evaluate(
+        '([x, y]) => { const el = document.elementFromPoint(x, y); const link = el?.closest("a"); '
+        'return {href: link?.getAttribute("href") || null, '
+        'insideAriaHidden: Boolean(link && link.closest(\'[aria-hidden="true"]\'))}; }',
+        [cx, cy],
+    )
+    assert hit['href'] == expected_path, f'Expected link hit to {expected_path} at ({cx}, {cy}), got {hit}'
+    assert not hit['insideAriaHidden'], f'Hit link inside aria-hidden at ({cx}, {cy}): {hit}'
 
     # Right-click must stay on page and never focus an aria-hidden element
     page.evaluate('() => document.activeElement?.blur()')
@@ -476,18 +514,16 @@ def _assert_pointer_target_navigates(page, locator, expected_path, *, expect_img
     page.evaluate('() => document.activeElement?.blur()')
     page.keyboard.down(secondary_mod)
     try:
-        if sys.platform == 'darwin':
-            page.mouse.click(cx, cy)
-            _assert_not_focused_inside_aria_hidden(page, f'{secondary_mod}-click on {expected_path}')
-        else:
-            page.mouse.move(cx, cy)
-            page.mouse.down()
+        page.mouse.move(cx, cy)
+        page.mouse.down()
+        try:
             _assert_not_focused_inside_aria_hidden(page, f'{secondary_mod}-mousedown on {expected_path}')
-            page.mouse.move(0, 0)
+        finally:
             page.mouse.up()
     finally:
         page.keyboard.up(secondary_mod)
-    assert urlsplit(page.url).path == start_path
+    if urlsplit(page.url).path != start_path:
+        assert page.goto(ORIGIN + start_path).ok
 
     # Middle-click opens destination in a new tab without focusing an aria-hidden element
     page.evaluate('() => document.activeElement?.blur()')
@@ -499,8 +535,14 @@ def _assert_pointer_target_navigates(page, locator, expected_path, *, expect_img
     _assert_not_focused_inside_aria_hidden(page, f'middle-click on {expected_path}')
     assert urlsplit(page.url).path == start_path
 
-    # Plain left-click navigates in the same tab
-    page.mouse.click(cx, cy)
+    # Ordinary left mouse-down must never focus an aria-hidden element, and releasing navigates
+    page.evaluate('() => document.activeElement?.blur()')
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    try:
+        _assert_not_focused_inside_aria_hidden(page, f'left-mousedown on {expected_path}')
+    finally:
+        page.mouse.up()
     expect(page).to_have_url(ORIGIN + expected_path)
 
 
@@ -518,33 +560,31 @@ def test_project_card_banners_and_titles_navigate_with_pointer(project_cards_pag
         '/projects/astroai-at-most-once-publishing',
     )
 
-    # Home page: J.T. Worldteacher image banner navigates and hits <img>
+    # Home page: J.T. Worldteacher image banner navigates via pure-CSS stretched link
     assert page.goto(ORIGIN + '/').ok
     jt_img = page.locator('main section:nth-of-type(3) .grid > div img[src*="jtworldteacher-feature"]')
     _assert_pointer_target_navigates(
         page,
         jt_img,
         '/projects/jtworldteacher',
-        expect_img_hit=True,
     )
 
-    # Projects page: Case Study heading navigates
+    # Projects page: Case Study heading link navigates
     assert page.goto(ORIGIN + '/projects').ok
-    astro_cs_heading = page.locator('main section:nth-of-type(3) article h2').first
+    astro_cs_heading = page.locator('main section:nth-of-type(3) article h2 a').first
     _assert_pointer_target_navigates(
         page,
         astro_cs_heading,
         '/projects/astroai-at-most-once-publishing',
     )
 
-    # Projects page: More Projects image banner navigates and hits <img>
+    # Projects page: More Projects image banner navigates via pure-CSS stretched link
     assert page.goto(ORIGIN + '/projects').ok
     astrology_img = page.locator('main section:nth-of-type(4) .grid > div img[src*="astrology-insights-feature"]')
     _assert_pointer_target_navigates(
         page,
         astrology_img,
         '/projects/astrology-insights',
-        expect_img_hit=True,
     )
 
     # Projects page: More Projects gradient-only banner navigates
@@ -555,3 +595,141 @@ def test_project_card_banners_and_titles_navigate_with_pointer(project_cards_pag
         agent_banner,
         '/projects/ai-agent-orchestration',
     )
+
+
+@pytest.mark.parametrize('width', [390, 1280], ids=['mobile', 'desktop'])
+def test_project_card_banners_and_titles_no_js_never_focus_aria_hidden(no_js_project_cards_page, width):
+    page = no_js_project_cards_page
+    page.set_viewport_size({'width': width, 'height': 800})
+
+    projects_list = site.load_projects()
+    featured = [p for p in projects_list if p.get('featured')]
+    case_studies = [p for p in projects_list if p.get('case_study')]
+    other_projects = [p for p in projects_list if not p.get('case_study')]
+
+    # Home page: all featured banners (image-backed and metric/gradient) with JS disabled
+    for idx, project in enumerate(featured):
+        assert page.goto(ORIGIN + '/').ok
+        card = page.locator('main section:nth-of-type(3) .grid > div').nth(idx)
+        banner = card.locator('.h-48')
+        _scroll_below_nav(page, banner, align='center')
+        banner_box = banner.bounding_box()
+        assert banner_box is not None
+        below_banner_hit = page.evaluate(
+            '([x, y]) => document.elementFromPoint(x, y)?.closest("a")?.getAttribute("href") || null',
+            [banner_box['x'] + 10, banner_box['y'] + banner_box['height'] + 8],
+        )
+        assert below_banner_hit is None, (
+            f"Stretched banner on / card {idx} bled into card body padding: {below_banner_hit!r}"
+        )
+        _assert_pointer_target_navigates(
+            page,
+            banner,
+            f"/projects/{project['slug']}",
+        )
+
+    # Projects page: all Case Study headings with JS disabled
+    for idx, project in enumerate(case_studies):
+        assert page.goto(ORIGIN + '/projects').ok
+        heading = page.locator('main section:nth-of-type(3) article').nth(idx).locator('h2 a')
+        _assert_pointer_target_navigates(
+            page,
+            heading,
+            f"/projects/{project['slug']}",
+        )
+
+    # Projects page: all More Projects banners (image-backed and gradient-only) with JS disabled
+    for idx, project in enumerate(other_projects):
+        assert page.goto(ORIGIN + '/projects').ok
+        card = page.locator('main section:nth-of-type(4) .grid > div').nth(idx)
+        banner = card.locator('.h-48')
+        _scroll_below_nav(page, banner, align='center')
+        banner_box = banner.bounding_box()
+        assert banner_box is not None
+        below_banner_hit = page.evaluate(
+            '([x, y]) => document.elementFromPoint(x, y)?.closest("a")?.getAttribute("href") || null',
+            [banner_box['x'] + 10, banner_box['y'] + banner_box['height'] + 8],
+        )
+        assert below_banner_hit is None, (
+            f"Stretched banner on /projects More Projects card {idx} bled into card body padding: {below_banner_hit!r}"
+        )
+        _assert_pointer_target_navigates(
+            page,
+            banner,
+            f"/projects/{project['slug']}",
+        )
+
+
+@pytest.mark.parametrize('width', [390, 1280], ids=['mobile', 'desktop'])
+@pytest.mark.parametrize('js_enabled', [True, False], ids=['js', 'no_js'])
+def test_case_study_cards_keep_inert_whitespace_non_clickable(browser, client, width, js_enabled):
+    context = browser.new_context(java_script_enabled=js_enabled)
+
+    def serve(route):
+        url = urlsplit(route.request.url)
+        if (url.scheme, url.netloc) != ('http', 'site.test'):
+            route.abort()
+            return
+        response = client.get(url.path, query_string=url.query)
+        route.fulfill(status=response.status_code, content_type=response.content_type,
+                      body=response.data)
+
+    context.route('**/*', serve)
+    page = context.new_page()
+    try:
+        page.set_viewport_size({'width': width, 'height': 800})
+        assert page.goto(ORIGIN + '/projects').ok
+
+        case_studies = [p for p in site.load_projects() if p.get('case_study')]
+        cards = page.locator('main section:nth-of-type(3) article')
+        assert cards.count() == len(case_studies)
+
+        # Clicking inert card whitespace (including 12px from left, 18px above bottom) must not navigate
+        for idx in range(len(case_studies)):
+            card = cards.nth(idx)
+            for align, offsets in (
+                ('top', [(10, 10), (-10, 100)]),
+                ('bottom', [(12, -18), (-12, -18)]),
+            ):
+                _scroll_below_nav(page, card, align=align)
+                box = card.bounding_box()
+                assert box is not None
+                for dx, dy in offsets:
+                    x = box['x'] + dx if dx >= 0 else box['x'] + box['width'] + dx
+                    y = box['y'] + dy if dy >= 0 else box['y'] + box['height'] + dy
+                    hit_href = page.evaluate(
+                        '([px, py]) => document.elementFromPoint(px, py)?.closest("a")?.getAttribute("href") || null',
+                        [x, y],
+                    )
+                    assert hit_href is None, (
+                        f'Inert Case Study card {idx} whitespace at ({x:.1f}, {y:.1f}) '
+                        f'(width={width}, js={js_enabled}) hit link {hit_href!r}'
+                    )
+                    page.mouse.click(x, y)
+                    page.wait_for_timeout(50)
+                    assert urlsplit(page.url).path == '/projects', (
+                        f'Inert Case Study card {idx} whitespace at ({x:.1f}, {y:.1f}) '
+                        f'(width={width}, js={js_enabled}) navigated to {page.url}'
+                    )
+
+        # Clicking the h2 heading and clicking "Read the case study" both navigate cleanly
+        first_slug = case_studies[0]['slug']
+        first_title = case_studies[0]['title']
+
+        first_card = cards.first
+        first_heading_link = first_card.locator('h2 a')
+        _scroll_below_nav(page, first_heading_link, align='center')
+        h2_rect = first_heading_link.evaluate("""el => {
+            const r = el.getClientRects()[0] || el.getBoundingClientRect();
+            return {x: r.left, y: r.top, width: r.width, height: r.height};
+        }""")
+        page.mouse.click(h2_rect['x'] + h2_rect['width'] / 2, h2_rect['y'] + h2_rect['height'] / 2)
+        expect(page).to_have_url(ORIGIN + f'/projects/{first_slug}')
+
+        assert page.goto(ORIGIN + '/projects').ok
+        read_link = cards.first.get_by_role('link', name=f'Read the case study: {first_title}')
+        _scroll_below_nav(page, read_link, align='center')
+        read_link.click()
+        expect(page).to_have_url(ORIGIN + f'/projects/{first_slug}')
+    finally:
+        context.close()

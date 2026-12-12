@@ -38,10 +38,6 @@ a.bg-white.rounded-xl {
 a.bg-white.rounded-xl:hover {
     text-decoration: none;
 }
-/* Case-study card title hover feedback when its stretched primary link is hovered */
-.project-card-cs:has(.project-card-cs-link:hover) .project-card-cs-title {
-    color: #7e22ce;
-}
 /* Blog Content Styling */
 .blog-content {
     font-size: 1.125rem;
