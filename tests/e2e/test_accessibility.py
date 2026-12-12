@@ -653,6 +653,151 @@ def test_exam_diagram_labels_stay_readable_across_viewports(audit_page, width):
         expect(builder_region).to_have_attribute('tabindex', '0')
 
 
+def _pan_exam_stepper_region(page, viz):
+    region = viz.get_by_role('region', name='Step-through exam scheduling flow network')
+    region.focus()
+    expect(region).to_be_focused(timeout=1000)
+    panned = region.evaluate('el => { el.scrollLeft = 120; return el.scrollLeft; }')
+    assert panned == 120
+    return region, panned
+
+
+@pytest.mark.parametrize('width', [390, 1280], ids=['narrow', 'desktop'])
+def test_exam_stepper_keeps_keyboard_focus_through_steps_completion_and_reset(audit_page, width):
+    page = audit_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    page.goto(ORIGIN + '/blog/max-flow-exam-scheduling', wait_until='load')
+
+    viz = page.locator('#exam-scheduling-viz')
+    step = viz.get_by_role('button', name='▶ Step', exact=True)
+    run_all = viz.get_by_role('button', name='⚡ Run All', exact=True)
+    reset = viz.get_by_role('button', name='↺ Reset', exact=True)
+    region = viz.get_by_role('region', name='Step-through exam scheduling flow network')
+
+    # Initial render must not steal keyboard focus from the document.
+    assert page.evaluate('() => document.activeElement === document.body')
+
+    panned_scroll = 0
+    if width < 838:
+        region, panned_scroll = _pan_exam_stepper_region(page, viz)
+        page.keyboard.press('Tab')
+        expect(step).to_be_focused(timeout=1000)
+    else:
+        step.focus()
+        expect(step).to_be_focused(timeout=1000)
+
+    # Alternate Enter and Space across all 8 find+push pairs (16 activations).
+    for idx in range(16):
+        key = 'Enter' if idx % 2 == 0 else 'Space'
+        page.keyboard.press(key)
+        if idx < 15:
+            expect(step).to_be_enabled()
+            expect(step).to_be_focused(timeout=1000)
+            if width < 838:
+                assert region.evaluate('el => el.scrollLeft') == panned_scroll
+        else:
+            expect(viz.get_by_text('Flow: 8 / Target: 8')).to_be_visible()
+            expect(viz.get_by_text('All 4 exams scheduled!', exact=False)).to_be_visible()
+            expect(step).to_be_disabled()
+            expect(run_all).to_be_disabled()
+            expect(reset).to_be_focused(timeout=1000)
+            if width < 838:
+                assert region.evaluate('el => el.scrollLeft') == panned_scroll
+
+    # Reset is already focused on completion; activating it with Space keeps focus on Reset.
+    page.keyboard.press('Space')
+    expect(viz.get_by_text('Flow: 0 / Target: 8')).to_be_visible()
+    expect(step).to_be_enabled()
+    expect(run_all).to_be_enabled()
+    expect(reset).to_be_focused(timeout=1000)
+    if width < 838:
+        assert region.evaluate('el => el.scrollLeft') == 0
+
+
+@pytest.mark.parametrize('width', [390, 1280], ids=['narrow', 'desktop'])
+@pytest.mark.parametrize('key', ['Enter', 'Space'])
+def test_exam_stepper_run_all_and_reset_preserve_focus_and_scroll(audit_page, width, key):
+    page = audit_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    page.goto(ORIGIN + '/blog/max-flow-exam-scheduling', wait_until='load')
+
+    viz = page.locator('#exam-scheduling-viz')
+    step = viz.get_by_role('button', name='▶ Step', exact=True)
+    run_all = viz.get_by_role('button', name='⚡ Run All', exact=True)
+    reset = viz.get_by_role('button', name='↺ Reset', exact=True)
+    region = viz.get_by_role('region', name='Step-through exam scheduling flow network')
+
+    assert page.evaluate('() => document.activeElement === document.body')
+
+    panned_scroll = 0
+    if width < 838:
+        region, panned_scroll = _pan_exam_stepper_region(page, viz)
+
+    run_all.focus()
+    expect(run_all).to_be_focused(timeout=1000)
+    page.keyboard.press(key)
+
+    expect(viz.get_by_text('Flow: 8 / Target: 8')).to_be_visible()
+    expect(step).to_be_disabled()
+    expect(run_all).to_be_disabled()
+    expect(reset).to_be_focused(timeout=1000)
+    if width < 838:
+        assert region.evaluate('el => el.scrollLeft') == panned_scroll
+
+    page.keyboard.press(key)
+    expect(viz.get_by_text('Flow: 0 / Target: 8')).to_be_visible()
+    expect(step).to_be_enabled()
+    expect(run_all).to_be_enabled()
+    expect(reset).to_be_focused(timeout=1000)
+    if width < 838:
+        assert region.evaluate('el => el.scrollLeft') == 0
+
+
+def test_exam_stepper_pointer_clicks_and_external_focus(audit_page):
+    page = audit_page
+    page.set_viewport_size({'width': 390, 'height': 800})
+    page.goto(ORIGIN + '/blog/max-flow-exam-scheduling', wait_until='load')
+
+    viz = page.locator('#exam-scheduling-viz')
+    step = viz.get_by_role('button', name='▶ Step', exact=True)
+    run_all = viz.get_by_role('button', name='⚡ Run All', exact=True)
+    reset = viz.get_by_role('button', name='↺ Reset', exact=True)
+    external = page.locator('#exam-scheduling-builder').get_by_role('slider', name='Exams', exact=True)
+
+    # Programmatic activation while focus is elsewhere must not steal focus into the stepper.
+    external.focus()
+    expect(external).to_be_focused(timeout=1000)
+    step.evaluate('el => el.click()')
+    expect(viz.get_by_text('Path: S → E1r → R1 → T')).to_be_visible()
+    expect(external).to_be_focused(timeout=1000)
+
+    # Pointer click preserves diagram scroll, avoids keyboard focus ring, and keeps the control active.
+    region, panned_scroll = _pan_exam_stepper_region(page, viz)
+    step.click()
+    expect(viz.get_by_text('Flow: 1 / Target: 8')).to_be_visible()
+    assert region.evaluate('el => el.scrollLeft') == panned_scroll
+    expect(step).to_be_focused(timeout=1000)
+    assert page.evaluate('() => document.activeElement.matches(":focus-visible")') is False
+
+    # Continuing with Enter after a pointer click advances instead of dropping to document.body.
+    page.keyboard.press('Enter')
+    expect(viz.get_by_text('Path: S → E2r → R2 → T')).to_be_visible()
+    expect(step).to_be_focused(timeout=1000)
+
+    # Pointer Run All moves focus to Reset without showing a keyboard focus ring, preserving scroll.
+    run_all.click()
+    expect(viz.get_by_text('Flow: 8 / Target: 8')).to_be_visible()
+    assert region.evaluate('el => el.scrollLeft') == panned_scroll
+    expect(reset).to_be_focused(timeout=1000)
+    assert page.evaluate('() => document.activeElement.matches(":focus-visible")') is False
+
+    reset.click()
+    expect(viz.get_by_text('Flow: 0 / Target: 8')).to_be_visible()
+    assert region.evaluate('el => el.scrollLeft') == 0
+    expect(reset).to_be_focused(timeout=1000)
+    assert page.evaluate('() => document.activeElement.matches(":focus-visible")') is False
+
+
 @pytest.mark.parametrize('path', ['/blog/secretary-problem-hiring', '/blog/secretary-problem-interview'])
 @pytest.mark.parametrize(('width', 'key', 'offset'), [
     (390, 'ArrowRight', 'scrollLeft'),
