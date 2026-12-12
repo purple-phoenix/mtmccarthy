@@ -30,9 +30,11 @@ What it does, per photo (in command-line order):
   * appends the trip to content/travel.json, or replaces the entry with the
     same slug in place (sample entries lose their "sample" flag when replaced).
 
-Crash recovery limits: handled errors before atomic manifest replacement roll
-back cleanly, and post-commit cleanup failures leave the committed trip intact
-(at most leaving a hidden .<slug>.backup-* folder to delete manually). Because
+Crash recovery limits: handled errors before atomic manifest replacement restore
+the prior gallery and manifest and remove temporary staging/manifest files on a
+best-effort basis (so a temp-file cleanup failure cannot block gallery
+recovery). Post-commit cleanup failures leave the committed trip intact (at
+most leaving a hidden .<slug>.backup-* folder to delete manually). Because
 POSIX cannot combine a directory rename and a separate file replacement into
 one kernel transaction, an abrupt process kill (SIGKILL) or power loss between
 the gallery directory swap and os.replace on content/travel.json cannot run
@@ -283,7 +285,7 @@ def _copy_non_webp_entries(src_dir: Path, stage_dir: Path) -> None:
             continue
         target = stage_dir / item.name
         if item.is_dir() and not item.is_symlink():
-            shutil.copytree(item, target)
+            shutil.copytree(item, target, symlinks=True)
         else:
             shutil.copy2(item, target, follow_symlinks=False)
 

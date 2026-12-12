@@ -848,3 +848,26 @@ def test_add_trip_handles_slug_named_static(repo, tmp_path, monkeypatch):
     monkeypatch.setattr(site, 'TRAVEL_FILE', str(repo / 'content' / 'travel.json'))
     (trip,) = site.load_trips()
     assert trip['slug'] == 'static'
+
+
+def test_add_trip_preserves_nested_symlinks_without_dereferencing(repo, tmp_path):
+    old_src = make_photo(tmp_path / 'old.jpg', size=(320, 240), color=(180, 40, 40))
+    run(repo, '--slug', 'lisbon-2025', '--name', 'Lisbon', '--country', 'Portugal',
+        '--lat', '38.72', '--lng', '-9.14', '--start', '2025-05-10',
+        '--summary', 'Original.', photos=[old_src])
+
+    outside = tmp_path / 'outside-secret.txt'
+    outside.write_text('do not copy contents', encoding='utf-8')
+    nested = repo / 'static' / 'images' / 'travel' / 'lisbon-2025' / 'notes'
+    nested.mkdir()
+    link = nested / 'ref.txt'
+    link.symlink_to(outside)
+
+    new_src = make_photo(tmp_path / 'new.jpg', size=(320, 240), color=(40, 80, 220))
+    run(repo, '--slug', 'lisbon-2025', '--name', 'Lisbon', '--country', 'Portugal',
+        '--lat', '38.72', '--lng', '-9.14', '--start', '2025-05-10',
+        '--summary', 'Replaced.', photos=[new_src])
+
+    preserved = repo / 'static' / 'images' / 'travel' / 'lisbon-2025' / 'notes' / 'ref.txt'
+    assert preserved.is_symlink()
+    assert os.readlink(preserved) == str(outside)
