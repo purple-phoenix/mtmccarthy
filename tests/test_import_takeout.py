@@ -153,6 +153,394 @@ def test_photo_without_any_metadata_is_unlocated(tmp_path):
     assert m['lat'] is None and m['taken'] is None
 
 
+PARIS_GPS = (48 + 51 / 60 + 24 / 3600, 2 + 21 / 60)
+PARIS_TAKEN = '2023:05:01 12:00:00'
+LISBON_STAMP = '1704067200'  # 2024-01-01 00:00:00 UTC
+TOKYO_STAMP = '1735689600'   # 2025-01-01 00:00:00 UTC
+
+
+def write_sidecar(path, *, title=None, stamp=None, geo=None, geo_exif=None, extra=None):
+    payload = {}
+    if title is not None:
+        payload['title'] = title
+    if stamp is not None:
+        payload['photoTakenTime'] = {'timestamp': str(stamp)}
+    if geo is not None:
+        payload['geoData'] = {'latitude': geo[0], 'longitude': geo[1]}
+    if geo_exif is not None:
+        payload['geoDataExif'] = {'latitude': geo_exif[0], 'longitude': geo_exif[1]}
+    if extra:
+        payload.update(extra)
+    path.write_text(json.dumps(payload), encoding='utf-8')
+    return path
+
+
+def propose(folder):
+    return takeout.build_proposal(takeout.scan_folder(folder), PLACES, base=folder)
+
+
+def test_short_stem_ignores_neighbour_sidecar_and_separates_trips(tmp_path):
+    solo = tmp_path / 'solo'
+    solo.mkdir()
+    write_photo(solo / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(solo / 'IMG_10.jpg.json', title='IMG_10.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(solo)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['IMG_1.jpg']),
+    ]
+    assert proposal['skipped'] == []
+
+    pair = tmp_path / 'pair'
+    pair.mkdir()
+    write_photo(pair / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_photo(pair / 'IMG_10.jpg', size=(8, 8))
+    write_sidecar(pair / 'IMG_10.jpg.json', title='IMG_10.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(pair)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('tokyo-2025', '2025-01-01', ['IMG_10.jpg']),
+        ('paris-2023', '2023-05-01', ['IMG_1.jpg']),
+    ]
+    assert proposal['skipped'] == []
+
+    blank = tmp_path / 'blank'
+    blank.mkdir()
+    write_photo(blank / 'IMG_1.jpg', size=(8, 8))
+    write_sidecar(blank / 'IMG_10.jpg.json', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(blank)
+    assert proposal['trips'] == []
+    assert proposal['skipped'] == ['IMG_1.jpg']
+
+
+def test_shared_long_prefix_matches_unique_title_and_ignores_neighbour(tmp_path):
+    prefix = 'a' * 40
+    photo_name = f'{prefix}B.jpg'
+
+    matched = tmp_path / 'matched'
+    matched.mkdir()
+    write_photo(matched / photo_name, size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(matched / f'{prefix}A.jpg.json', title=f'{prefix}A.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    write_sidecar(matched / f'{prefix}B-extra.json', title=photo_name, stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    proposal = propose(matched)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', [photo_name]),
+    ]
+
+    unmatched = tmp_path / 'unmatched'
+    unmatched.mkdir()
+    write_photo(unmatched / photo_name, size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(unmatched / f'{prefix}A.jpg.json', title=f'{prefix}A.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(unmatched)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', [photo_name]),
+    ]
+
+    stem_control = tmp_path / 'stem_control'
+    stem_control.mkdir()
+    write_photo(stem_control / photo_name, size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(stem_control / f'{prefix}A.jpg.json', title=f'{prefix}A.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    write_sidecar(stem_control / f'{prefix}B.json', title=photo_name, stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    proposal = propose(stem_control)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', [photo_name]),
+    ]
+
+
+def test_duplicate_matching_titles_for_truncated_sidecars_are_ambiguous(tmp_path):
+    with_exif = tmp_path / 'with_exif'
+    with_exif.mkdir()
+    write_photo(with_exif / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(with_exif / 'IMG_1-a.json', title='IMG_1.jpg', stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    write_sidecar(with_exif / 'IMG_1-b.json', title='IMG_1.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(with_exif)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['IMG_1.jpg']),
+    ]
+
+    identical_dupes = tmp_path / 'identical_dupes'
+    identical_dupes.mkdir()
+    write_photo(identical_dupes / 'IMG_1.jpg', size=(8, 8))
+    write_sidecar(identical_dupes / 'IMG_1-a.json', title='IMG_1.jpg', stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    write_sidecar(identical_dupes / 'IMG_1-b.json', title='IMG_1.jpg', stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    proposal = propose(identical_dupes)
+    assert proposal['trips'] == []
+    assert proposal['skipped'] == ['IMG_1.jpg']
+
+
+def test_same_stem_different_extensions_require_title_on_stem_sidecar(tmp_path):
+    untitled = tmp_path / 'untitled'
+    untitled.mkdir()
+    write_photo(untitled / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_photo(untitled / 'IMG_1.png', size=(8, 8))
+    write_sidecar(untitled / 'IMG_1.json', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(untitled)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['IMG_1.jpg']),
+    ]
+    assert proposal['skipped'] == ['IMG_1.png']
+
+    titled = tmp_path / 'titled'
+    titled.mkdir()
+    write_photo(titled / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_photo(titled / 'IMG_1.png', size=(8, 8))
+    write_sidecar(titled / 'IMG_1.json', title='IMG_1.jpg', stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    proposal = propose(titled)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', ['IMG_1.jpg']),
+    ]
+    assert proposal['skipped'] == ['IMG_1.png']
+
+    single_owner = tmp_path / 'single_owner'
+    single_owner.mkdir()
+    write_photo(single_owner / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(single_owner / 'IMG_1.json', stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    write_sidecar(single_owner / 'IMG_10.jpg.json', title='IMG_10.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(single_owner)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', ['IMG_1.jpg']),
+    ]
+
+    nested_ext = tmp_path / 'nested_ext'
+    nested_ext.mkdir()
+    write_photo(nested_ext / 'IMG.jpg', size=(8, 8))
+    write_photo(nested_ext / 'IMG.jpg.png', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(nested_ext / 'IMG.jpg.json', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(nested_ext)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('tokyo-2025', '2025-01-01', ['IMG.jpg']),
+        ('paris-2023', '2023-05-01', ['IMG.jpg.png']),
+    ]
+
+
+def test_exact_and_supplemental_priority_and_conflicting_titles(tmp_path):
+    exact_wins = tmp_path / 'exact_wins'
+    exact_wins.mkdir()
+    write_photo(exact_wins / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(exact_wins / 'IMG_1.jpg.json', title='IMG_1.jpg', stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    write_sidecar(exact_wins / 'IMG_1.jpg.supplemental-metadata.json', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    write_sidecar(exact_wins / 'IMG_1.json', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(exact_wins)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', ['IMG_1.jpg']),
+    ]
+
+    supp_fills_exif = tmp_path / 'supp_fills_exif'
+    supp_fills_exif.mkdir()
+    write_photo(supp_fills_exif / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(supp_fills_exif / 'IMG_1.jpg.supplemental-metadata.json', stamp=LISBON_STAMP)
+    write_sidecar(supp_fills_exif / 'IMG_1.json', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(supp_fills_exif)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2024', '2024-01-01', ['IMG_1.jpg']),
+    ]
+
+    conflict_falls_through = tmp_path / 'conflict_falls_through'
+    conflict_falls_through.mkdir()
+    write_photo(conflict_falls_through / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(conflict_falls_through / 'IMG_1.jpg.json', title='OTHER.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    write_sidecar(
+        conflict_falls_through / 'IMG_1.jpg.supplemental-metadata.json',
+        title='IMG_1.jpg',
+        stamp=LISBON_STAMP,
+        geo=(38.72, -9.14),
+    )
+    proposal = propose(conflict_falls_through)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', ['IMG_1.jpg']),
+    ]
+
+    non_string_title = tmp_path / 'non_string_title'
+    non_string_title.mkdir()
+    write_photo(non_string_title / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(non_string_title / 'IMG_1.jpg.json', stamp=TOKYO_STAMP, geo=(35.68, 139.69), extra={'title': 42})
+    proposal = propose(non_string_title)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['IMG_1.jpg']),
+    ]
+
+
+@pytest.mark.parametrize('bad_field', ['photoTakenTime', 'geoData', 'geoDataExif'])
+def test_malformed_nested_string_field_is_rejected_without_throwing(tmp_path, bad_field):
+    with_siblings = tmp_path / 'with_siblings'
+    with_siblings.mkdir()
+    write_photo(with_siblings / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    payload = {
+        'title': 'IMG_1.jpg',
+        'photoTakenTime': {'timestamp': TOKYO_STAMP},
+        'geoData': {'latitude': 35.68, 'longitude': 139.69},
+        bad_field: 'oops',
+    }
+    (with_siblings / 'IMG_1.jpg.json').write_text(json.dumps(payload), encoding='utf-8')
+    write_sidecar(
+        with_siblings / 'IMG_1.jpg.supplemental-metadata.json',
+        title='IMG_1.jpg',
+        stamp=LISBON_STAMP,
+        geo=(38.72, -9.14),
+    )
+    proposal = propose(with_siblings)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', ['IMG_1.jpg']),
+    ]
+
+    solo_bad = tmp_path / 'solo_bad'
+    solo_bad.mkdir()
+    write_photo(solo_bad / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    (solo_bad / 'IMG_1.jpg.json').write_text(json.dumps({bad_field: 'oops'}), encoding='utf-8')
+    proposal = propose(solo_bad)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['IMG_1.jpg']),
+    ]
+
+
+def test_malformed_json_wrong_types_and_unusable_objects_fall_through(tmp_path):
+    broken = tmp_path / 'broken'
+    broken.mkdir()
+    write_photo(broken / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    (broken / 'IMG_1.jpg.json').write_text('{', encoding='utf-8')
+    (broken / 'IMG_1.jpg.supplemental-metadata.json').write_text('[]', encoding='utf-8')
+    write_sidecar(broken / 'IMG_10.jpg.json', title='IMG_10.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(broken)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['IMG_1.jpg']),
+    ]
+
+    unusable = tmp_path / 'unusable'
+    unusable.mkdir()
+    write_photo(unusable / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    (unusable / 'IMG_1.jpg.json').write_text(
+        json.dumps({'title': 'IMG_1.jpg', 'geoData': {'latitude': 0.0, 'longitude': 0.0}}),
+        encoding='utf-8',
+    )
+    write_sidecar(unusable / 'IMG_1.json', title='IMG_1.jpg', stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    proposal = propose(unusable)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', ['IMG_1.jpg']),
+    ]
+
+    invalid_values = tmp_path / 'invalid_values'
+    invalid_values.mkdir()
+    write_photo(invalid_values / 'IMG_1.jpg', size=(8, 8))
+    (invalid_values / 'IMG_1.jpg.json').write_text(
+        json.dumps({
+            'title': 'IMG_1.jpg',
+            'photoTakenTime': {'timestamp': True},
+            'geoData': {'latitude': True, 'longitude': 10.0},
+            'geoDataExif': {'latitude': 95.0, 'longitude': 10.0},
+        }),
+        encoding='utf-8',
+    )
+    proposal = propose(invalid_values)
+    assert proposal['trips'] == []
+    assert proposal['skipped'] == ['IMG_1.jpg']
+
+
+@pytest.mark.parametrize('null_field', ['title', 'photoTakenTime', 'geoData', 'geoDataExif'])
+def test_explicit_json_null_field_is_rejected_and_falls_through(tmp_path, null_field):
+    write_photo(tmp_path / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    payload = {
+        'title': 'IMG_1.jpg',
+        'photoTakenTime': {'timestamp': TOKYO_STAMP},
+        'geoData': {'latitude': 35.68, 'longitude': 139.69},
+        null_field: None,
+    }
+    (tmp_path / 'IMG_1.jpg.json').write_text(json.dumps(payload), encoding='utf-8')
+    write_sidecar(
+        tmp_path / 'IMG_1.jpg.supplemental-metadata.json',
+        title='IMG_1.jpg',
+        stamp=LISBON_STAMP,
+        geo=(38.72, -9.14),
+    )
+    proposal = propose(tmp_path)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', ['IMG_1.jpg']),
+    ]
+
+
+def test_huge_integer_coordinates_and_deeply_nested_json_do_not_crash(tmp_path):
+    huge = tmp_path / 'huge'
+    huge.mkdir()
+    write_photo(huge / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    (huge / 'IMG_1.jpg.json').write_text(
+        json.dumps({
+            'title': 'IMG_1.jpg',
+            'geoData': {'latitude': 10**400, 'longitude': 0},
+        }),
+        encoding='utf-8',
+    )
+    proposal = propose(huge)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['IMG_1.jpg']),
+    ]
+
+    deep = tmp_path / 'deep'
+    deep.mkdir()
+    write_photo(deep / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    depth = sys.getrecursionlimit() + 500
+    (deep / 'IMG_1.jpg.json').write_text('[' * depth + ']' * depth, encoding='utf-8')
+    write_sidecar(
+        deep / 'IMG_1.jpg.supplemental-metadata.json',
+        title='IMG_1.jpg',
+        stamp=LISBON_STAMP,
+        geo=(38.72, -9.14),
+    )
+    proposal = propose(deep)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', ['IMG_1.jpg']),
+    ]
+
+
+def test_unreadable_directory_fails_closed_for_untitled_stem_sidecar(tmp_path, monkeypatch):
+    photo = write_photo(tmp_path / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(tmp_path / 'IMG_1.json', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+
+    def failing_iterdir(self):
+        def _gen():
+            raise OSError('permission denied')
+            yield  # pragma: no cover
+        return _gen()
+
+    monkeypatch.setattr(Path, 'iterdir', failing_iterdir)
+    assert takeout.read_sidecar(photo) is None
+
+    write_sidecar(tmp_path / 'IMG_1.json', title='IMG_1.jpg', stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    parsed = takeout.read_sidecar(photo)
+    assert parsed is not None and (parsed['lat'], parsed['lng']) == (38.72, -9.14)
+
+
+def test_truncated_prefix_matching_treats_glob_metacharacters_literally(tmp_path):
+    brackets = tmp_path / 'brackets'
+    brackets.mkdir()
+    write_photo(brackets / 'trip[1].jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(brackets / 'trip1.json', title='trip[1].jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(brackets)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['trip[1].jpg']),
+    ]
+
+    write_sidecar(brackets / 'trip[1]-trunc.json', title='trip[1].jpg', stamp=LISBON_STAMP, geo=(38.72, -9.14))
+    proposal = propose(brackets)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('lisbon-2024', '2024-01-01', ['trip[1].jpg']),
+    ]
+
+    wildcards = tmp_path / 'wildcards'
+    wildcards.mkdir()
+    write_photo(wildcards / 'trip?1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(wildcards / 'tripX1.json', title='trip?1.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(wildcards)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['trip?1.jpg']),
+    ]
+
+    asterisks = tmp_path / 'asterisks'
+    asterisks.mkdir()
+    write_photo(asterisks / 'trip*1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
+    write_sidecar(asterisks / 'tripXYZ1.json', title='trip*1.jpg', stamp=TOKYO_STAMP, geo=(35.68, 139.69))
+    proposal = propose(asterisks)
+    assert [(t['slug'], t['date_start'], t['photos']) for t in proposal['trips']] == [
+        ('paris-2023', '2023-05-01', ['trip*1.jpg']),
+    ]
+
+
 # -------------------------------------------------------------- end to end
 
 def test_main_writes_proposal_then_apply_ingests_trips(tmp_path):
