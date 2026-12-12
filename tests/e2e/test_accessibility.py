@@ -323,6 +323,336 @@ def test_exam_diagram_svg_text_contrast(audit_page, width):
     assert findings == [], '\n' + '\n'.join(findings)
 
 
+CHECK_EXAM_SVG_LAYERS_JS = """(selector) => {
+    const svg = document.querySelector(`${selector} svg`);
+    if (!svg) return null;
+    const ordered = Array.from(svg.querySelectorAll('line, rect, text, circle'));
+    const idx = new Map(ordered.map((el, i) => [el, i]));
+    const lines = ordered.filter(el => el.tagName.toLowerCase() === 'line');
+    const rects = ordered.filter(el => el.tagName.toLowerCase() === 'rect');
+    const circles = ordered.filter(el => el.tagName.toLowerCase() === 'circle');
+    if (!lines.length || !rects.length || !circles.length) return { empty: true };
+
+    const badLabelPairs = rects.filter(r => {
+        const next = r.nextElementSibling;
+        return !next || next.tagName.toLowerCase() !== 'text';
+    }).length;
+    const maxLineIdx = Math.max(...lines.map(el => idx.get(el)));
+    const minRectIdx = Math.min(...rects.map(el => idx.get(el)));
+    const maxLabelTextIdx = badLabelPairs
+        ? Infinity
+        : Math.max(...rects.map(r => idx.get(r.nextElementSibling)));
+    const minCircleIdx = Math.min(...circles.map(el => idx.get(el)));
+
+    const pillEntries = rects.map(rect => ({
+        rect,
+        text: rect.nextElementSibling,
+        x: parseFloat(rect.getAttribute('x')),
+        y: parseFloat(rect.getAttribute('y')),
+        w: parseFloat(rect.getAttribute('width')),
+        h: parseFloat(rect.getAttribute('height')),
+        rx: parseFloat(rect.getAttribute('rx') || '0'),
+    }));
+    let labelOverlaps = 0;
+    for (let i = 0; i < pillEntries.length; i++) {
+        for (let j = i + 1; j < pillEntries.length; j++) {
+            const a = pillEntries[i], b = pillEntries[j];
+            if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) {
+                labelOverlaps++;
+            }
+        }
+    }
+
+    // Secondary rendered hit-test using exact element identity; DOM order above is
+    // the complete guard for short, stroke-only, marker-only, or off-viewport cases.
+    svg.scrollIntoView({ block: 'center', inline: 'center' });
+    const ctm = svg.getScreenCTM();
+    const inRounded = (px, py, b) => {
+        if (px < b.x || px > b.x + b.w || py < b.y || py > b.y + b.h) return false;
+        const cx = Math.min(Math.max(px, b.x + b.rx), b.x + b.w - b.rx);
+        const cy = Math.min(Math.max(py, b.y + b.rx), b.y + b.h - b.rx);
+        return (px - cx) ** 2 + (py - cy) ** 2 <= b.rx * b.rx;
+    };
+    let testedCrossings = 0;
+    let lineOverLabelHits = 0;
+    let outOfViewportPoints = 0;
+    for (const ln of lines) {
+        const x1 = parseFloat(ln.getAttribute('x1')), y1 = parseFloat(ln.getAttribute('y1'));
+        const x2 = parseFloat(ln.getAttribute('x2')), y2 = parseFloat(ln.getAttribute('y2'));
+        for (const p of pillEntries) {
+            const pts = [];
+            for (let k = 0; k <= 200; k++) {
+                const t = k / 200;
+                const px = x1 + t * (x2 - x1), py = y1 + t * (y2 - y1);
+                if (inRounded(px, py, p)) pts.push([px, py]);
+            }
+            if (!pts.length) continue;
+            const [mx, my] = pts[Math.floor(pts.length / 2)];
+            const pt = svg.createSVGPoint();
+            pt.x = mx; pt.y = my;
+            const sp = pt.matrixTransform(ctm);
+            if (sp.x < 0 || sp.x > window.innerWidth || sp.y < 0 || sp.y > window.innerHeight) {
+                outOfViewportPoints++;
+                continue;
+            }
+            const stack = document.elementsFromPoint(sp.x, sp.y);
+            const linePos = stack.indexOf(ln);
+            const rectPos = stack.indexOf(p.rect);
+            const textPos = p.text ? stack.indexOf(p.text) : -1;
+            const labelPos = [rectPos, textPos].filter(i => i !== -1);
+            if (linePos !== -1 && labelPos.length > 0) {
+                testedCrossings++;
+                if (linePos < Math.min(...labelPos)) {
+                    lineOverLabelHits++;
+                }
+            }
+        }
+    }
+    return {
+        labelCount: rects.length,
+        allLinesBeforeAllLabels: maxLineIdx < minRectIdx,
+        allLabelsBeforeAllNodes: maxLabelTextIdx < minCircleIdx,
+        badLabelPairs,
+        labelOverlaps,
+        outOfViewportPoints,
+        testedCrossings,
+        lineOverLabelHits,
+    };
+}"""
+
+
+def test_exam_diagram_edges_paint_behind_labels(audit_page):
+    page = audit_page
+    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.goto(ORIGIN + '/blog/max-flow-exam-scheduling', wait_until='load')
+    step = page.locator('#exam-scheduling-viz')
+    builder = page.locator('#exam-scheduling-builder')
+
+    def assert_clean(selector, state_name, expected_labels, min_crossings):
+        res = page.evaluate(CHECK_EXAM_SVG_LAYERS_JS, selector)
+        assert res['labelCount'] == expected_labels, f'{state_name}: {res}'
+        assert res['allLinesBeforeAllLabels'] is True, f'{state_name}: {res}'
+        assert res['allLabelsBeforeAllNodes'] is True, f'{state_name}: {res}'
+        assert res['badLabelPairs'] == 0, f'{state_name}: {res}'
+        assert res['labelOverlaps'] == 0, f'{state_name}: {res}'
+        assert res['outOfViewportPoints'] == 0, f'{state_name}: {res}'
+        assert res['testedCrossings'] >= min_crossings, f'{state_name}: {res}'
+        assert res['lineOverLabelHits'] == 0, f'{state_name}: {res}'
+
+    expect(step.get_by_text('Flow: 0 / Target: 8')).to_be_visible()
+    assert_clean('#exam-scheduling-viz', 'step_initial', expected_labels=2, min_crossings=0)
+
+    step.get_by_role('button', name='▶ Step', exact=True).click()
+    expect(step.get_by_text('Path: S → E1r → R1 → T')).to_be_visible()
+    assert_clean('#exam-scheduling-viz', 'step_path1', expected_labels=5, min_crossings=1)
+
+    step.get_by_role('button', name='⚡ Run All', exact=True).click()
+    expect(step.get_by_text('All 4 exams scheduled!', exact=False)).to_be_visible()
+    assert_clean('#exam-scheduling-viz', 'step_completed', expected_labels=22, min_crossings=5)
+
+    builder.get_by_role('button', name='Build & Solve').click()
+    expect(builder.get_by_text('✅ Feasible!', exact=True)).to_be_visible()
+    expect(builder.get_by_text('Max flow = 8 = 2 × 4', exact=False)).to_be_visible()
+    assert_clean('#exam-scheduling-builder', 'builder_default_solved', expected_labels=22, min_crossings=5)
+
+    builder.get_by_role('slider', name='Rooms', exact=True).fill('3')
+    builder.get_by_role('button', name='Build & Solve').click()
+    expect(builder.get_by_text('❌ Infeasible', exact=True)).to_be_visible()
+    assert_clean('#exam-scheduling-builder', 'builder_infeasible', expected_labels=19, min_crossings=3)
+
+
+@pytest.mark.parametrize('width', [320, 390, 1280], ids=['narrow', 'mobile', 'desktop'])
+def test_exam_diagram_labels_stay_readable_across_viewports(audit_page, width):
+    assert AXE_SCRIPT.is_file(), 'Run npm ci to install the pinned axe-core script'
+    page = audit_page
+    page.set_viewport_size({'width': width, 'height': 800})
+    page.goto(ORIGIN + '/blog/max-flow-exam-scheduling', wait_until='load')
+
+    step = page.locator('#exam-scheduling-viz')
+    builder = page.locator('#exam-scheduling-builder')
+
+    # Builder starts without an SVG and must not overflow horizontally.
+    assert page.evaluate('() => document.documentElement.scrollWidth <= window.innerWidth')
+    expect(builder.locator('svg')).to_have_count(0)
+
+    def check_diagram(selector, region_name, expect_scroll_zero=True):
+        metrics = page.evaluate("""(sel) => {
+            const svg = document.querySelector(`${sel} svg`);
+            const wrap = svg.parentElement;
+            const svgRect = svg.getBoundingClientRect();
+            const clippedElements = Array.from(
+                svg.querySelectorAll('circle, rect, line, text')
+            ).filter((el) => {
+                const r = el.getBoundingClientRect();
+                return r.left < svgRect.left || r.right > svgRect.right ||
+                       r.top < svgRect.top || r.bottom > svgRect.bottom;
+            });
+            const items = Array.from(svg.querySelectorAll('text')).map((el) => {
+                const bg = el.previousElementSibling;
+                const t = el.getBoundingClientRect();
+                const b = bg.getBoundingClientRect();
+                // Use each text element's CTM so vertical or transform scaling cannot hide undersized text.
+                const ctm = el.getScreenCTM();
+                const textScale = ctm
+                    ? Math.min(Math.hypot(ctm.a, ctm.b), Math.hypot(ctm.c, ctm.d))
+                    : 0;
+                return {
+                    text: el.textContent.trim(),
+                    kind: bg.tagName.toLowerCase() === 'circle' ? 'node' : 'edge',
+                    effPx: parseFloat(getComputedStyle(el).fontSize) * textScale,
+                    overhangBg: t.left < b.left || t.right > b.right ||
+                                t.top < b.top || t.bottom > b.bottom,
+                    t, b,
+                };
+            });
+            const overlaps = (a, b) =>
+                Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.1 &&
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.1;
+            let pairOverlaps = 0;
+            for (let i = 0; i < items.length; i++) {
+                for (let j = i + 1; j < items.length; j++) {
+                    if (overlaps(items[i].t, items[j].t) || overlaps(items[i].b, items[j].b)) {
+                        pairOverlaps++;
+                    }
+                }
+            }
+            const ordered = Array.from(svg.querySelectorAll('line, rect, text, circle'));
+            const idx = new Map(ordered.map((el, i) => [el, i]));
+            const lines = ordered.filter(el => el.tagName.toLowerCase() === 'line');
+            const rects = ordered.filter(el => el.tagName.toLowerCase() === 'rect');
+            const circles = ordered.filter(el => el.tagName.toLowerCase() === 'circle');
+            const badLabelPairs = rects.filter(r => {
+                const next = r.nextElementSibling;
+                return !next || next.tagName.toLowerCase() !== 'text';
+            }).length;
+            const maxLineIdx = Math.max(...lines.map(el => idx.get(el)));
+            const minRectIdx = Math.min(...rects.map(el => idx.get(el)));
+            const maxLabelTextIdx = badLabelPairs
+                ? Infinity
+                : Math.max(...rects.map(r => idx.get(r.nextElementSibling)));
+            const minCircleIdx = Math.min(...circles.map(el => idx.get(el)));
+            const edges = items.filter(x => x.kind === 'edge');
+            const nodes = items.filter(x => x.kind === 'node');
+            const longNodes = nodes.filter(x => x.text.length > 2);
+            const shortNodes = nodes.filter(x => x.text.length <= 2);
+            return {
+                docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+                svgWidth: svgRect.width,
+                wrapClientWidth: wrap.clientWidth,
+                wrapScrollWidth: wrap.scrollWidth,
+                tabIndex: wrap.getAttribute('tabindex'),
+                edgeCount: edges.length,
+                longNodeCount: longNodes.length,
+                shortNodeCount: shortNodes.length,
+                minEdgePx: Math.min(...edges.map(x => x.effPx)),
+                minLongNodePx: Math.min(...longNodes.map(x => x.effPx)),
+                minShortNodePx: Math.min(...shortNodes.map(x => x.effPx)),
+                clippedCount: clippedElements.length,
+                overhangBgCount: items.filter(x => x.overhangBg).length,
+                pairOverlaps,
+                allLinesBeforeAllLabels: maxLineIdx < minRectIdx,
+                allLabelsBeforeAllNodes: maxLabelTextIdx < minCircleIdx,
+            };
+        }""", selector)
+
+        assert metrics['docOverflow'] == 0, metrics
+        assert metrics['svgWidth'] >= 700, metrics
+        assert metrics['edgeCount'] > 0 and metrics['longNodeCount'] > 0 and metrics['shortNodeCount'] > 0, metrics
+        assert metrics['minEdgePx'] >= 9.0, metrics
+        assert metrics['minLongNodePx'] >= 10.0, metrics
+        assert metrics['minShortNodePx'] >= 12.0, metrics
+        assert metrics['clippedCount'] == 0, metrics
+        assert metrics['overhangBgCount'] == 0, metrics
+        assert metrics['pairOverlaps'] == 0, metrics
+        assert metrics['allLinesBeforeAllLabels'] is True, metrics
+        assert metrics['allLabelsBeforeAllNodes'] is True, metrics
+
+        region = page.locator(selector).get_by_role('region', name=region_name)
+        if width < 838:
+            assert metrics['wrapScrollWidth'] > metrics['wrapClientWidth'], metrics
+            assert metrics['tabIndex'] == '0', metrics
+            region.focus()
+            expect(region).to_be_focused(timeout=1000)
+            before_scroll = region.evaluate('el => el.scrollLeft')
+            if expect_scroll_zero:
+                assert before_scroll == 0
+            page.keyboard.press('ArrowRight')
+            page.wait_for_function(
+                '([el, prev]) => el.scrollLeft > prev',
+                arg=[region.element_handle(), before_scroll],
+                timeout=1000,
+            )
+        else:
+            assert metrics['wrapScrollWidth'] == metrics['wrapClientWidth'], metrics
+            assert metrics['tabIndex'] is None, metrics
+
+    # Stepper initial and completed states (preserving horizontal pan across Run All)
+    check_diagram('#exam-scheduling-viz', 'Step-through exam scheduling flow network', expect_scroll_zero=True)
+    step.get_by_role('button', name='⚡ Run All', exact=True).click()
+    expect(step.get_by_text('All 4 exams scheduled!', exact=False)).to_be_visible()
+    if width < 838:
+        step_region = step.get_by_role('region', name='Step-through exam scheduling flow network')
+        assert step_region.evaluate('el => el.scrollLeft') > 0
+    check_diagram('#exam-scheduling-viz', 'Step-through exam scheduling flow network', expect_scroll_zero=False)
+
+    # Builder completed default (4/4/2 feasible): keyboard activation keeps focus on Build & Solve
+    # so the next Tab enters the scrollable diagram on narrow screens and skips it on desktop.
+    solve_btn = builder.get_by_role('button', name='Build & Solve')
+    solve_btn.focus()
+    page.keyboard.press('Enter')
+    expect(builder.get_by_text('✅ Feasible!', exact=True)).to_be_visible()
+    expect(solve_btn).to_be_focused(timeout=1000)
+    page.keyboard.press('Tab')
+    builder_region = builder.get_by_role('region', name='Custom exam scheduling flow network')
+    if width < 838:
+        expect(builder_region).to_be_focused(timeout=1000)
+    else:
+        expect(builder_region).not_to_be_focused()
+    check_diagram('#exam-scheduling-builder', 'Custom exam scheduling flow network', expect_scroll_zero=True)
+
+    builder.get_by_role('slider', name='Rooms', exact=True).fill('3')
+    builder.get_by_role('button', name='Build & Solve').click()
+    expect(builder.get_by_text('❌ Infeasible', exact=True)).to_be_visible()
+    check_diagram('#exam-scheduling-builder', 'Custom exam scheduling flow network', expect_scroll_zero=True)
+
+    builder.get_by_role('slider', name='Exams', exact=True).fill('8')
+    builder.get_by_role('slider', name='Rooms', exact=True).fill('8')
+    builder.get_by_role('slider', name='Proctors', exact=True).fill('4')
+    builder.get_by_role('button', name='Build & Solve').click()
+    expect(builder.get_by_text('✅ Feasible!', exact=True)).to_be_visible()
+    check_diagram('#exam-scheduling-builder', 'Custom exam scheduling flow network', expect_scroll_zero=True)
+
+    # Solved interactive diagrams must have zero blocking axe violations at every viewport.
+    page.add_script_tag(path=AXE_SCRIPT)
+    axe_findings = page.evaluate("""async () => {
+        const blocking = new Set(['serious', 'critical']);
+        const out = [];
+        for (const sel of ['#exam-scheduling-viz', '#exam-scheduling-builder']) {
+            const {violations} = await axe.run(sel);
+            for (const v of violations) {
+                for (const n of v.nodes) {
+                    if (blocking.has(n.impact)) {
+                        out.push(`${sel} | ${v.id} | ${n.impact} | ${n.target}`);
+                    }
+                }
+            }
+        }
+        return out;
+    }""")
+    assert axe_findings == [], axe_findings
+
+    # ResizeObserver toggles tabindex cleanly across the overflow boundary without re-rendering.
+    if width == 390:
+        step_region = step.get_by_role('region', name='Step-through exam scheduling flow network')
+        builder_region = builder.get_by_role('region', name='Custom exam scheduling flow network')
+        page.set_viewport_size({'width': 1280, 'height': 800})
+        expect(step_region).not_to_have_attribute('tabindex', re.compile(r'.*'))
+        expect(builder_region).not_to_have_attribute('tabindex', re.compile(r'.*'))
+        page.set_viewport_size({'width': 390, 'height': 800})
+        expect(step_region).to_have_attribute('tabindex', '0')
+        expect(builder_region).to_have_attribute('tabindex', '0')
+
+
 @pytest.mark.parametrize('path', ['/blog/secretary-problem-hiring', '/blog/secretary-problem-interview'])
 @pytest.mark.parametrize(('width', 'key', 'offset'), [
     (390, 'ArrowRight', 'scrollLeft'),
