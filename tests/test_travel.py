@@ -680,3 +680,171 @@ def test_add_trip_serializes_competing_writers_across_processes(repo, tmp_path, 
     _assert_no_temp_leftovers(repo, ['lisbon-2025', 'tokyo-2025'])
     monkeypatch.setattr(site, 'TRAVEL_FILE', str(repo / 'content' / 'travel.json'))
     assert len(site.load_trips()) == 2
+
+
+def test_add_trip_serializes_same_slug_competing_writers_across_processes(repo, tmp_path, monkeypatch):
+    p1 = make_photo(tmp_path / 'same-proc-1.jpg', size=(320, 240), color=(210, 40, 40))
+    p2 = make_photo(tmp_path / 'same-proc-2.jpg', size=(320, 240), color=(40, 200, 70))
+    p3 = make_photo(tmp_path / 'same-proc-3.jpg', size=(320, 240), color=(30, 60, 230))
+    ready_flag = tmp_path / 'same-writer1.ready'
+    go_flag = tmp_path / 'same-writer1.go'
+
+    worker1_code = (
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        f"sys.path.insert(0, {str(PROJECT_ROOT / 'scripts')!r})\n"
+        "import add_trip\n"
+        "real_process = add_trip.process_photo\n"
+        "def paused_process(src, dest_dir, index):\n"
+        "    if index == 1:\n"
+        f"        Path({str(ready_flag)!r}).write_text('ready', encoding='utf-8')\n"
+        "        deadline = time.monotonic() + 10\n"
+        f"        while not Path({str(go_flag)!r}).exists() and time.monotonic() < deadline:\n"
+        "            time.sleep(0.02)\n"
+        "    return real_process(src, dest_dir, index)\n"
+        "add_trip.process_photo = paused_process\n"
+        "sys.exit(add_trip.main([\n"
+        f"    '--root', {str(repo)!r}, '--slug', 'lisbon-2025', '--name', 'Lisbon',\n"
+        "    '--country', 'Portugal', '--lat', '38.72', '--lng', '-9.14',\n"
+        f"    '--start', '2025-05-10', '--summary', 'Two photos.', {str(p1)!r}, {str(p2)!r},\n"
+        "]))\n"
+    )
+
+    proc1 = subprocess.Popen([sys.executable, '-c', worker1_code],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc2 = None
+    try:
+        deadline = time.monotonic() + 10
+        while not ready_flag.exists() and time.monotonic() < deadline:
+            assert proc1.poll() is None, proc1.communicate()[1]
+            time.sleep(0.02)
+        assert ready_flag.exists(), 'process 1 did not reach process_photo'
+
+        proc2 = subprocess.Popen(
+            [
+                sys.executable, str(PROJECT_ROOT / 'scripts' / 'add_trip.py'),
+                '--root', str(repo), '--slug', 'lisbon-2025', '--name', 'Lisbon',
+                '--country', 'Portugal', '--lat', '38.72', '--lng', '-9.14',
+                '--start', '2025-05-10', '--summary', 'One photo.', str(p3),
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        time.sleep(0.25)
+        assert proc2.poll() is None, 'second same-slug process overlapped instead of waiting for lock'
+
+        go_flag.write_text('go', encoding='utf-8')
+        out1, err1 = proc1.communicate(timeout=15)
+        out2, err2 = proc2.communicate(timeout=15)
+        assert proc1.returncode == 0, f'{out1}\n{err1}'
+        assert proc2.returncode == 0, f'{out2}\n{err2}'
+    finally:
+        go_flag.write_text('go', encoding='utf-8')
+        for proc in (proc1, proc2):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+    trips = json.loads((repo / 'content' / 'travel.json').read_text(encoding='utf-8'))
+    assert [t['slug'] for t in trips] == ['lisbon-2025']
+    assert trips[0]['summary'] == 'One photo.'
+    assert len(trips[0]['photos']) == 1
+    lisbon_files = sorted(p.name for p in (repo / 'static' / 'images' / 'travel' / 'lisbon-2025').iterdir())
+    assert lisbon_files == ['01-thumb.webp', '01.webp']
+    _assert_no_temp_leftovers(repo, ['lisbon-2025'])
+    monkeypatch.setattr(site, 'TRAVEL_FILE', str(repo / 'content' / 'travel.json'))
+    assert len(site.load_trips()) == 1
+
+
+def test_add_trip_refuses_writes_when_process_locking_unavailable(repo, tmp_path, monkeypatch):
+    _seed_two_trips(repo, tmp_path)
+    lisbon_dir = repo / 'static' / 'images' / 'travel' / 'lisbon-2025'
+    manifest_file = repo / 'content' / 'travel.json'
+    old_lisbon_bytes = _snapshot_tree(lisbon_dir)
+    old_manifest_bytes = manifest_file.read_bytes()
+
+    new_1 = make_photo(tmp_path / 'no-lock.jpg', size=(320, 240), color=(20, 60, 220))
+    monkeypatch.setattr(add_trip, 'fcntl', None)
+    with pytest.raises(RuntimeError, match='locking'):
+        add_trip.main([
+            '--root', str(repo), '--slug', 'lisbon-2025', '--name', 'Lisbon',
+            '--country', 'Portugal', '--lat', '38.72', '--lng', '-9.14',
+            '--start', '2025-05-10', '--summary', 'Blocked.', str(new_1),
+        ])
+
+    assert _snapshot_tree(lisbon_dir) == old_lisbon_bytes
+    assert manifest_file.read_bytes() == old_manifest_bytes
+    _assert_no_temp_leftovers(repo, ['boston-2024', 'lisbon-2025'])
+
+
+def test_add_trip_restores_gallery_even_when_temp_manifest_cleanup_fails(repo, tmp_path, monkeypatch):
+    _seed_two_trips(repo, tmp_path)
+    lisbon_dir = repo / 'static' / 'images' / 'travel' / 'lisbon-2025'
+    manifest_file = repo / 'content' / 'travel.json'
+    old_lisbon_bytes = _snapshot_tree(lisbon_dir)
+    old_manifest_bytes = manifest_file.read_bytes()
+
+    new_1 = make_photo(tmp_path / 'unlink-fail-1.jpg', size=(320, 240), color=(15, 35, 235))
+    new_2 = make_photo(tmp_path / 'unlink-fail-2.jpg', size=(320, 240), color=(240, 220, 25))
+
+    real_replace = os.replace
+
+    def fail_manifest_replace(src, dst):
+        if Path(dst) == manifest_file:
+            raise OSError('simulated replace error')
+        return real_replace(src, dst)
+
+    def fail_temp_unlink(path):
+        raise OSError('simulated temp manifest unlink error')
+
+    monkeypatch.setattr(os, 'replace', fail_manifest_replace)
+    monkeypatch.setattr(add_trip, '_unlink_if_exists', fail_temp_unlink)
+
+    with pytest.raises(OSError, match='simulated replace error'):
+        add_trip.main([
+            '--root', str(repo), '--slug', 'lisbon-2025', '--name', 'Lisbon',
+            '--country', 'Portugal', '--lat', '38.72', '--lng', '-9.14',
+            '--start', '2025-05-10', '--summary', 'Failed replace.', str(new_1), str(new_2),
+        ])
+
+    assert _snapshot_tree(lisbon_dir) == old_lisbon_bytes
+    assert manifest_file.read_bytes() == old_manifest_bytes
+
+
+def test_add_trip_retains_committed_gallery_on_interrupt_after_manifest_replace(repo, tmp_path, monkeypatch):
+    _seed_two_trips(repo, tmp_path)
+    lisbon_dir = repo / 'static' / 'images' / 'travel' / 'lisbon-2025'
+    manifest_file = repo / 'content' / 'travel.json'
+    old_lisbon_bytes = _snapshot_tree(lisbon_dir)
+    new_1 = make_photo(tmp_path / 'interrupt-blue.jpg', size=(320, 240), color=(15, 45, 235))
+
+    real_replace = os.replace
+
+    def interrupt_right_after_replace(src, dst):
+        real_replace(src, dst)
+        if Path(dst) == manifest_file:
+            raise KeyboardInterrupt('simulated interrupt right after os.replace')
+
+    monkeypatch.setattr(os, 'replace', interrupt_right_after_replace)
+    with pytest.raises(KeyboardInterrupt, match='simulated interrupt right after os.replace'):
+        add_trip.main([
+            '--root', str(repo), '--slug', 'lisbon-2025', '--name', 'Lisbon',
+            '--country', 'Portugal', '--lat', '38.72', '--lng', '-9.14',
+            '--start', '2025-05-10', '--summary', 'Interrupted post-commit.', str(new_1),
+        ])
+
+    trips = json.loads(manifest_file.read_text(encoding='utf-8'))
+    assert trips[1]['summary'] == 'Interrupted post-commit.'
+    assert sorted(p.name for p in lisbon_dir.iterdir()) == ['01-thumb.webp', '01.webp']
+    assert (lisbon_dir / '01.webp').read_bytes() != old_lisbon_bytes['01.webp']
+
+
+def test_add_trip_handles_slug_named_static(repo, tmp_path, monkeypatch):
+    src = make_photo(tmp_path / 'static-slug.jpg', size=(320, 240), color=(90, 140, 200))
+    trips = run(repo, '--slug', 'static', '--name', 'Static', '--country', 'Testland',
+                '--lat', '10', '--lng', '20', '--start', '2025-05-10',
+                '--summary', 'Slug named static.', photos=[src])
+    assert trips[0]['photos'][0]['src'] == 'images/travel/static/01.webp'
+    assert trips[0]['photos'][0]['thumb'] == 'images/travel/static/01-thumb.webp'
+    monkeypatch.setattr(site, 'TRAVEL_FILE', str(repo / 'content' / 'travel.json'))
+    (trip,) = site.load_trips()
+    assert trip['slug'] == 'static'

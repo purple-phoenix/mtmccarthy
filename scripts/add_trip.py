@@ -134,10 +134,13 @@ def _save_webp(img: Image.Image, dest: Path) -> None:
         os.fsync(handle.fileno())
 
 
-def _static_rel(dest_dir: Path) -> Path:
-    """Return the path of dest_dir relative to its nearest static/ ancestor."""
-    parts = dest_dir.parts
-    return Path(*parts[len(parts) - 1 - parts[::-1].index('static') + 1:])
+def _static_rel(dest_dir: Path, static_root: Path | None = None) -> Path:
+    """Return the path of dest_dir relative to static/."""
+    if static_root is not None:
+        return dest_dir.relative_to(static_root)
+    parent_parts = dest_dir.parent.parts
+    static_idx = len(parent_parts) - 1 - parent_parts[::-1].index('static')
+    return Path(*dest_dir.parts[static_idx + 1:])
 
 
 def process_photo(src: Path, dest_dir: Path, index: int) -> dict:
@@ -239,11 +242,10 @@ def _get_thread_lock(root: Path) -> threading.Lock:
 @contextmanager
 def _root_write_lock(root: Path):
     """Serialize read-through-commit updates on the same --root without leaving lock files."""
+    if fcntl is None:
+        raise RuntimeError('cross-process locking requires fcntl; refusing write without lock')
     root.mkdir(parents=True, exist_ok=True)
     with _get_thread_lock(root):
-        if fcntl is None:
-            yield
-            return
         # Locking the root directory descriptor avoids leaving untracked lock files in the repo.
         flags = os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0)
         fd = os.open(str(root), flags)
@@ -392,8 +394,8 @@ def main(argv=None) -> int:
         stage_dir = Path(tempfile.mkdtemp(prefix=f'.{args.slug}.staging-', dir=travel_images_dir))
         manifest_tmp: Path | None = None
         backup_dir: Path | None = None
-        moved_old = False
-        moved_stage = False
+        swap_started = False
+        replace_started = False
         committed = False
 
         try:
@@ -401,7 +403,7 @@ def main(argv=None) -> int:
             if dest_dir.exists():
                 _copy_non_webp_entries(dest_dir, stage_dir)
             entries = [process_photo(path, stage_dir, index) for index, path in enumerate(photos, start=1)]
-            rel_dest = _static_rel(dest_dir)
+            rel_dest = _static_rel(dest_dir, static_root=root / 'static')
             for entry in entries:
                 entry['src'] = (rel_dest / Path(entry['src']).name).as_posix()
                 entry['thumb'] = (rel_dest / Path(entry['thumb']).name).as_posix()
@@ -425,24 +427,32 @@ def main(argv=None) -> int:
             manifest_text = json.dumps(merged, indent=2, ensure_ascii=False) + '\n'
             manifest_tmp = _write_manifest_temp(travel_file, manifest_text)
 
+            swap_started = True
             if dest_dir.exists():
                 backup_dir = _unused_sibling_path(travel_images_dir, f'.{args.slug}.backup-')
                 dest_dir.rename(backup_dir)
-                moved_old = True
             stage_dir.rename(dest_dir)
-            moved_stage = True
             # Commit point: atomic replacement of content/travel.json.
+            replace_started = True
             os.replace(manifest_tmp, travel_file)
             committed = True
         except BaseException:
-            if not committed:
-                _unlink_if_exists(manifest_tmp)
-                if moved_stage and dest_dir.exists():
-                    dest_dir.rename(stage_dir)
-                    moved_stage = False
-                if moved_old and backup_dir is not None and backup_dir.exists():
-                    backup_dir.rename(dest_dir)
-                    moved_old = False
+            # os.replace atomically removes manifest_tmp on commit, so checking its
+            # absence avoids rolling back if an interrupt lands right after os.replace.
+            is_committed = committed or (
+                replace_started and manifest_tmp is not None and not manifest_tmp.exists()
+            )
+            if not is_committed:
+                if swap_started:
+                    # Restore the prior gallery first so temp cleanup errors cannot block recovery.
+                    if not stage_dir.exists() and dest_dir.exists():
+                        dest_dir.rename(stage_dir)
+                    if backup_dir is not None and backup_dir.exists() and not dest_dir.exists():
+                        backup_dir.rename(dest_dir)
+                try:
+                    _unlink_if_exists(manifest_tmp)
+                except OSError:
+                    pass
                 if stage_dir.exists():
                     shutil.rmtree(stage_dir, ignore_errors=True)
             raise
