@@ -43,9 +43,9 @@
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {% for project in case_studies %}
             {% set study = project.case_study %}
-            <article class="bg-white rounded-xl shadow-lg overflow-hidden hover-lift border border-gray-100 flex flex-col">
+            <article class="project-card-cs relative isolate bg-white rounded-xl shadow-lg overflow-hidden hover-lift border border-gray-100 flex flex-col">
                 <div class="p-6 flex-1">
-                    <div class="flex flex-wrap items-center gap-2 mb-3">
+                    <div class="relative z-10 flex flex-wrap items-center gap-2 mb-3">
                         {% for key in study.strengths %}
                         <span class="px-2 py-1 bg-purple-100 text-purple-700 rounded text-xs font-semibold">{{ strengths[key] }}</span>
                         {% endfor %}
@@ -53,35 +53,37 @@
                         <span class="text-xs text-gray-500 ml-auto">{{ study.timeline }}</span>
                         {% endif %}
                     </div>
-                    <h2 class="text-2xl font-bold text-gray-900 mb-2">{{ project.title }}</h2>
-                    <p class="text-purple-700 font-medium mb-3">{{ study.summary }}</p>
-                    <p class="text-gray-600 mb-5">{{ project.description }}</p>
+                    <h2 class="project-card-cs-title text-2xl font-bold text-gray-900 mb-2 transition-colors">{{ project.title }}</h2>
+                    <div class="relative z-10">
+                        <p class="text-purple-700 font-medium mb-3">{{ study.summary }}</p>
+                        <p class="text-gray-600 mb-5">{{ project.description }}</p>
 
-                    {% if study.metrics %}
-                    <dl class="grid grid-cols-2 gap-3 mb-2">
-                        {% for metric in study.metrics[:4] %}
-                        <div class="rounded-lg bg-gray-50 border border-gray-100 p-3">
-                            <dt class="sr-only">{{ metric.label }}</dt>
-                            <dd class="text-xl font-bold text-gray-900">{{ metric.value }}</dd>
-                            <dd class="text-xs text-gray-500 leading-snug">{{ metric.label }}</dd>
-                        </div>
-                        {% endfor %}
-                    </dl>
-                    {% endif %}
+                        {% if study.metrics %}
+                        <dl class="grid grid-cols-2 gap-3 mb-2">
+                            {% for metric in study.metrics[:4] %}
+                            <div class="rounded-lg bg-gray-50 border border-gray-100 p-3">
+                                <dt class="sr-only">{{ metric.label }}</dt>
+                                <dd class="text-xl font-bold text-gray-900">{{ metric.value }}</dd>
+                                <dd class="text-xs text-gray-500 leading-snug">{{ metric.label }}</dd>
+                            </div>
+                            {% endfor %}
+                        </dl>
+                        {% endif %}
+                    </div>
                 </div>
                 <div class="px-6 py-4 border-t border-gray-100 flex flex-wrap items-center gap-4">
-                    <a href="/projects/{{ project.slug }}" aria-label="Read the case study: {{ project.title }}" class="inline-flex items-center rounded scroll-mt-24 scroll-mb-6 text-purple-700 font-semibold hover:underline focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
+                    <a href="/projects/{{ project.slug }}" aria-label="Read the case study: {{ project.title }}" class="project-card-cs-link inline-flex items-center rounded scroll-mt-24 scroll-mb-6 text-purple-700 font-semibold hover:underline focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2 after:content-[''] after:absolute after:inset-0 after:z-[1]">
                         Read the case study <i class="fas fa-arrow-right ml-2" aria-hidden="true"></i>
                     </a>
                     {% if project.github_url %}
-                    <a href="{{ project.github_url }}" target="_blank" rel="noopener" aria-label="Code: {{ project.title }}" class="flex items-center rounded scroll-mt-24 scroll-mb-6 text-gray-600 hover:text-purple-600 transition-colors focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
+                    <a href="{{ project.github_url }}" target="_blank" rel="noopener" aria-label="Code: {{ project.title }}" class="relative z-10 flex items-center rounded scroll-mt-24 scroll-mb-6 text-gray-600 hover:text-purple-600 transition-colors focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
                         <i class="fab fa-github mr-2" aria-hidden="true"></i><span>Code</span>
                     </a>
                     {% elif project.repo_visibility in ['private', 'local'] %}
-                    <span class="flex items-center text-gray-500 text-sm"><i class="fas fa-lock mr-2" aria-hidden="true"></i>{{ 'Private repo' if project.repo_visibility == 'private' else 'Unpublished' }}</span>
+                    <span class="relative z-10 flex items-center text-gray-500 text-sm"><i class="fas fa-lock mr-2" aria-hidden="true"></i>{{ 'Private repo' if project.repo_visibility == 'private' else 'Unpublished' }}</span>
                     {% endif %}
                     {% if project.demo_url %}
-                    <a href="{{ project.demo_url }}" target="_blank" rel="noopener" aria-label="Live site: {{ project.title }}" class="flex items-center rounded scroll-mt-24 scroll-mb-6 text-gray-600 hover:text-purple-600 transition-colors focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
+                    <a href="{{ project.demo_url }}" target="_blank" rel="noopener" aria-label="Live site: {{ project.title }}" class="relative z-10 flex items-center rounded scroll-mt-24 scroll-mb-6 text-gray-600 hover:text-purple-600 transition-colors focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">
                         <i class="fas fa-external-link-alt mr-2" aria-hidden="true"></i><span>Live site</span>
                     </a>
                     {% endif %}
@@ -111,16 +113,22 @@
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {% for project in other_projects %}
-            <div class="bg-white rounded-xl shadow-lg overflow-hidden hover-lift border border-gray-100">
+            <div class="bg-white rounded-xl shadow-lg overflow-hidden hover-lift border border-gray-100 relative isolate">
+                {% if project.image_url and project.slug %}
+                <a href="/projects/{{ project.slug }}" tabindex="-1" aria-hidden="true" data-card-banner-link class="block h-48 bg-gradient-to-br from-purple-400 via-blue-500 to-indigo-600 relative cursor-pointer">
+                    <img src="{{ project.image_url }}" alt="" class="w-full h-full object-cover">
+                </a>
+                {% else %}
                 <div class="h-48 bg-gradient-to-br from-purple-400 via-blue-500 to-indigo-600 relative">
                     {% if project.image_url %}
                     <img src="{{ project.image_url }}" alt="" class="w-full h-full object-cover">
                     {% endif %}
                 </div>
+                {% endif %}
                 <div class="p-6">
                     <div class="flex items-start justify-between gap-3 mb-3">
                         <h3 class="text-xl font-bold text-gray-900">
-                            {% if project.slug %}<a href="/projects/{{ project.slug }}" class="inline-block rounded scroll-mt-24 scroll-mb-6 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2">{{ project.title }}</a>{% else %}{{ project.title }}{% endif %}
+                            {% if project.slug %}<a href="/projects/{{ project.slug }}" class="inline-block rounded scroll-mt-24 scroll-mb-6 hover:text-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-600 focus:ring-offset-2{% if not project.image_url %} after:content-[''] after:absolute after:inset-x-0 after:top-0 after:h-48 after:z-[1]{% endif %}">{{ project.title }}</a>{% else %}{{ project.title }}{% endif %}
                         </h3>
                         {% if project.status %}
                         <span class="shrink-0 px-2 py-1 bg-green-100 text-green-700 rounded text-xs font-semibold">
@@ -182,4 +190,8 @@
         </a>
     </div>
 </section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='js/project-card-links.js') }}" defer></script>
 {% endblock %}

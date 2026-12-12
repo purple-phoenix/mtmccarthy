@@ -1,4 +1,5 @@
 """Keyboard stops, focus visibility, and pointer behavior on project cards."""
+import sys
 from urllib.parse import urlsplit
 
 import pytest
@@ -23,7 +24,7 @@ def project_cards_page(page, client):
         route.fulfill(status=response.status_code, content_type=response.content_type,
                       body=response.data)
 
-    page.route('**/*', serve)
+    page.context.route('**/*', serve)
     return page
 
 
@@ -151,7 +152,7 @@ def test_home_project_cards_tab_order_and_names(project_cards_page, width):
             ))
         expected_per_card.append(card_expected)
 
-    assert len(stops) == sum(len(items) for items in expected_per_card)
+    assert len(stops) == sum(len(items) for items in expected_per_card) == 12
     flat_expected = [
         (card_idx, href, visible, ax_name)
         for card_idx, items in enumerate(expected_per_card)
@@ -179,7 +180,7 @@ def test_projects_page_cards_tab_order_and_names(project_cards_page, width):
 
     # Case Studies cards
     page.locator('#strength-agents a').last.focus()
-    first_other_link = page.locator('main section:nth-of-type(4) a').first
+    first_other_link = page.locator('main section:nth-of-type(4) h3 a').first
     cs_stops = _tab_until_locator(page, cdp, first_other_link, 'main section:nth-of-type(3) article')
 
     expected_cs = []
@@ -229,6 +230,7 @@ def test_projects_page_cards_tab_order_and_names(project_cards_page, width):
         expected_other.append(items)
 
     assert len(other_stops) == sum(len(items) for items in expected_other)
+    assert len(cs_stops) + len(other_stops) == 24
     for stop_info, (card_idx, href, visible, ax_name) in zip(
         other_stops,
         [(i, h, v, n) for i, items in enumerate(expected_other) for h, v, n in items],
@@ -356,12 +358,12 @@ def test_project_cards_preserve_text_selection_and_pointer_actions(project_cards
     page = project_cards_page
     page.set_viewport_size({'width': width, 'height': 800})
 
-    # Home page: metric banner, heading, summary selectable; banner image hit-testable; link navigates
+    # Home page: heading, summary, and tech tags selectable; inert card padding stays inert
     assert page.goto(ORIGIN + '/').ok
     first_home_card = page.locator('main section:nth-of-type(3) .grid > div').first
-    assert _drag_select_element(page, first_home_card.locator('span.text-4xl'))
     assert _drag_select_element(page, first_home_card.locator('h3'))
     assert _drag_select_element(page, first_home_card.locator('p'))
+    assert _drag_select_element(page, first_home_card.locator('span.rounded-full').first)
     assert urlsplit(page.url).path == '/'
 
     # Clicking inert card padding does not navigate
@@ -369,45 +371,35 @@ def test_project_cards_preserve_text_selection_and_pointer_actions(project_cards
     page.mouse.click(card_box['x'] + 6, card_box['y'] + card_box['height'] - 6)
     assert urlsplit(page.url).path == '/'
 
-    # Image-backed featured card banner hits <img> directly for native right-click image actions
-    jt_img = page.locator('main section:nth-of-type(3) .grid > div img').first
-    jt_img.scroll_into_view_if_needed()
-    img_box = jt_img.bounding_box()
-    hit_tag = page.evaluate(
-        '([x, y]) => document.elementFromPoint(x, y)?.tagName',
-        [img_box['x'] + img_box['width'] / 2, img_box['y'] + img_box['height'] / 2],
-    )
-    assert hit_tag == 'IMG'
-    page.mouse.click(
-        img_box['x'] + img_box['width'] / 2,
-        img_box['y'] + img_box['height'] / 2,
-        button='right',
-    )
-    assert not page.evaluate('() => Boolean(document.activeElement?.closest("[aria-hidden=\'true\']"))')
-
     # Clicking the single Case study link navigates to the project detail page
     first_home_card.get_by_role('link', name='Case study: AstroAI: Social Publishing That Never Double-Posts').click()
     expect(page).to_have_url(ORIGIN + '/projects/astroai-at-most-once-publishing')
 
-    # Projects page: Case Studies heading/summary selectable; More Projects description selectable & image hit-testable
+    # Projects page: Case Studies timeline/summary/description selectable; secondary links stay distinct
     assert page.goto(ORIGIN + '/projects').ok
     first_cs = page.locator('main section:nth-of-type(3) article').first
-    assert _drag_select_element(page, first_cs.locator('h2'))
-    assert _drag_select_element(page, first_cs.locator('p').first)
+    assert _drag_select_element(page, first_cs.get_by_text('August to October 2026'))
+    assert _drag_select_element(page, first_cs.locator('p').nth(0))
+    assert _drag_select_element(page, first_cs.locator('p').nth(1))
     assert urlsplit(page.url).path == '/projects'
 
+    # Secondary Live site link inside Case Study card stays hit-testable above any stretched link
+    cs_live_link = first_cs.get_by_role(
+        'link', name='Live site: AstroAI: Social Publishing That Never Double-Posts',
+    )
+    cs_live_link.scroll_into_view_if_needed()
+    live_box = cs_live_link.bounding_box()
+    live_hit_href = page.evaluate(
+        '([x, y]) => document.elementFromPoint(x, y)?.closest("a")?.getAttribute("href")',
+        [live_box['x'] + live_box['width'] / 2, live_box['y'] + live_box['height'] / 2],
+    )
+    assert live_hit_href == 'https://myastrologyinsights.com'
+
+    # More Projects: description and tech tags selectable
     first_other = page.locator('main section:nth-of-type(4) .grid > div').first
     assert _drag_select_element(page, first_other.locator('p'))
-    other_img = first_other.locator('img')
-    other_img.scroll_into_view_if_needed()
-    o_box = other_img.bounding_box()
-    hit_tag = page.evaluate(
-        '([x, y]) => document.elementFromPoint(x, y)?.tagName',
-        [o_box['x'] + o_box['width'] / 2, o_box['y'] + o_box['height'] / 2],
-    )
-    assert hit_tag == 'IMG'
-    page.mouse.click(o_box['x'] + o_box['width'] / 2, o_box['y'] + o_box['height'] / 2, button='right')
-    assert not page.evaluate('() => Boolean(document.activeElement?.closest("[aria-hidden=\'true\']"))')
+    assert _drag_select_element(page, first_other.locator('span.rounded-full').first)
+    assert urlsplit(page.url).path == '/projects'
 
     # Clicking distinct secondary link (Article) navigates to its blog post
     page.get_by_role('link', name='Article: AI Agent Orchestration').click()
@@ -417,3 +409,149 @@ def test_project_cards_preserve_text_selection_and_pointer_actions(project_cards
     assert page.goto(ORIGIN + '/projects').ok
     page.get_by_role('link', name='Astrology Insights', exact=True).click()
     expect(page).to_have_url(ORIGIN + '/projects/astrology-insights')
+
+
+def _assert_not_focused_inside_aria_hidden(page, context_label):
+    state = page.evaluate("""() => {
+        const el = document.activeElement;
+        return {
+            tag: el ? el.tagName : null,
+            insideAriaHidden: Boolean(el && el.closest('[aria-hidden="true"]')),
+        };
+    }""")
+    assert not state['insideAriaHidden'], f'{context_label} focused an aria-hidden element: {state}'
+
+
+def _assert_pointer_target_navigates(page, locator, expected_path, *, expect_img_hit=False):
+    """Verify hit-testing, modified/middle/right clicks without aria-hidden focus, and left-click navigation."""
+    start_path = urlsplit(page.url).path
+    locator.scroll_into_view_if_needed()
+    box = locator.bounding_box()
+    assert box is not None
+    cx = box['x'] + box['width'] / 2
+    cy = box['y'] + box['height'] / 2
+
+    if expect_img_hit:
+        hit = page.evaluate(
+            '([x, y]) => { const el = document.elementFromPoint(x, y); '
+            'return {tag: el?.tagName, href: el?.closest("a")?.getAttribute("href")}; }',
+            [cx, cy],
+        )
+        assert hit['tag'] == 'IMG', f'Expected IMG hit at ({cx}, {cy}), got {hit}'
+        assert hit['href'] == expected_path, f'Expected IMG inside link to {expected_path}, got {hit}'
+
+    # Left mouse-down must never focus an aria-hidden element
+    page.evaluate('() => document.activeElement?.blur()')
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    _assert_not_focused_inside_aria_hidden(page, f'left-mousedown on {expected_path}')
+    page.mouse.move(0, 0)
+    page.mouse.up()
+    assert urlsplit(page.url).path == start_path
+
+    # Right-click must stay on page and never focus an aria-hidden element
+    page.evaluate('() => document.activeElement?.blur()')
+    page.mouse.click(cx, cy, button='right')
+    _assert_not_focused_inside_aria_hidden(page, f'right-click on {expected_path}')
+    assert urlsplit(page.url).path == start_path
+
+    # Cmd-click (macOS) / Ctrl-click (Linux/Windows) opens destination in a new tab
+    primary_mod = 'Meta' if sys.platform == 'darwin' else 'Control'
+    secondary_mod = 'Control' if sys.platform == 'darwin' else 'Meta'
+
+    page.evaluate('() => document.activeElement?.blur()')
+    with page.context.expect_page(timeout=3000) as new_page_info:
+        page.keyboard.down(primary_mod)
+        try:
+            page.mouse.click(cx, cy)
+        finally:
+            page.keyboard.up(primary_mod)
+    popup = new_page_info.value
+    expect(popup).to_have_url(ORIGIN + expected_path)
+    popup.close()
+    _assert_not_focused_inside_aria_hidden(page, f'{primary_mod}-click on {expected_path}')
+    assert urlsplit(page.url).path == start_path
+
+    # Secondary modifier (Ctrl on macOS, Meta on Linux/Windows) must never focus an aria-hidden element
+    page.evaluate('() => document.activeElement?.blur()')
+    page.keyboard.down(secondary_mod)
+    try:
+        if sys.platform == 'darwin':
+            page.mouse.click(cx, cy)
+            _assert_not_focused_inside_aria_hidden(page, f'{secondary_mod}-click on {expected_path}')
+        else:
+            page.mouse.move(cx, cy)
+            page.mouse.down()
+            _assert_not_focused_inside_aria_hidden(page, f'{secondary_mod}-mousedown on {expected_path}')
+            page.mouse.move(0, 0)
+            page.mouse.up()
+    finally:
+        page.keyboard.up(secondary_mod)
+    assert urlsplit(page.url).path == start_path
+
+    # Middle-click opens destination in a new tab without focusing an aria-hidden element
+    page.evaluate('() => document.activeElement?.blur()')
+    with page.context.expect_page(timeout=3000) as mid_page_info:
+        page.mouse.click(cx, cy, button='middle')
+    mid_popup = mid_page_info.value
+    expect(mid_popup).to_have_url(ORIGIN + expected_path)
+    mid_popup.close()
+    _assert_not_focused_inside_aria_hidden(page, f'middle-click on {expected_path}')
+    assert urlsplit(page.url).path == start_path
+
+    # Plain left-click navigates in the same tab
+    page.mouse.click(cx, cy)
+    expect(page).to_have_url(ORIGIN + expected_path)
+
+
+@pytest.mark.parametrize('width', [390, 1280], ids=['mobile', 'desktop'])
+def test_project_card_banners_and_titles_navigate_with_pointer(project_cards_page, width):
+    page = project_cards_page
+    page.set_viewport_size({'width': width, 'height': 800})
+
+    # Home page: AstroAI metric banner navigates
+    assert page.goto(ORIGIN + '/').ok
+    first_home_card = page.locator('main section:nth-of-type(3) .grid > div').first
+    _assert_pointer_target_navigates(
+        page,
+        first_home_card.locator('.h-48'),
+        '/projects/astroai-at-most-once-publishing',
+    )
+
+    # Home page: J.T. Worldteacher image banner navigates and hits <img>
+    assert page.goto(ORIGIN + '/').ok
+    jt_img = page.locator('main section:nth-of-type(3) .grid > div img[src*="jtworldteacher-feature"]')
+    _assert_pointer_target_navigates(
+        page,
+        jt_img,
+        '/projects/jtworldteacher',
+        expect_img_hit=True,
+    )
+
+    # Projects page: Case Study heading navigates
+    assert page.goto(ORIGIN + '/projects').ok
+    astro_cs_heading = page.locator('main section:nth-of-type(3) article h2').first
+    _assert_pointer_target_navigates(
+        page,
+        astro_cs_heading,
+        '/projects/astroai-at-most-once-publishing',
+    )
+
+    # Projects page: More Projects image banner navigates and hits <img>
+    assert page.goto(ORIGIN + '/projects').ok
+    astrology_img = page.locator('main section:nth-of-type(4) .grid > div img[src*="astrology-insights-feature"]')
+    _assert_pointer_target_navigates(
+        page,
+        astrology_img,
+        '/projects/astrology-insights',
+        expect_img_hit=True,
+    )
+
+    # Projects page: More Projects gradient-only banner navigates
+    assert page.goto(ORIGIN + '/projects').ok
+    agent_banner = page.locator('main section:nth-of-type(4) .grid > div').nth(1).locator('.h-48')
+    _assert_pointer_target_navigates(
+        page,
+        agent_banner,
+        '/projects/ai-agent-orchestration',
+    )

@@ -225,6 +225,9 @@ def _extract_links(fragment):
                 self._current = {
                     'href': attr_map.get('href', ''),
                     'aria_label': attr_map.get('aria-label', ''),
+                    'aria_hidden': attr_map.get('aria-hidden') == 'true',
+                    'tabindex': attr_map.get('tabindex'),
+                    'banner_link': 'data-card-banner-link' in attr_map,
                     'parts': [],
                     'has_img': False,
                 }
@@ -241,6 +244,9 @@ def _extract_links(fragment):
                 self.links.append({
                     'href': self._current['href'],
                     'aria_label': self._current['aria_label'],
+                    'aria_hidden': self._current['aria_hidden'],
+                    'tabindex': self._current['tabindex'],
+                    'banner_link': self._current['banner_link'],
                     'text': text,
                     'has_img': self._current['has_img'],
                 })
@@ -278,18 +284,28 @@ def test_featured_non_case_study_project_keeps_one_named_detail_link(client, pro
 def test_project_cards_expose_each_destination_once_with_project_names(client):
     home_html = client.get('/').get_data(as_text=True)
     featured_section = home_html.split('<!-- Featured Projects -->', 1)[1].split('<!-- Latest Blog Posts -->', 1)[0]
-    home_card_links = [
+    all_home_card_links = [
         link for link in _extract_links(featured_section)
         if link['href'] != '/projects'
     ]
+    home_exposed_links = [link for link in all_home_card_links if not link['aria_hidden']]
+    home_banner_links = [link for link in all_home_card_links if link['aria_hidden']]
     featured_projects = [p for p in real_projects() if p.get('featured')]
-    assert len(home_card_links) == sum(
+
+    assert len(home_exposed_links) == sum(
         1 + bool(p.get('github_url')) + bool(p.get('demo_url')) + bool(p.get('paper_url'))
         for p in featured_projects
     )
-    assert all(not link['has_img'] for link in home_card_links)
+    assert all(link['tabindex'] != '-1' and not link['has_img'] for link in home_exposed_links)
+    assert [link['href'] for link in home_banner_links] == [
+        f"/projects/{p['slug']}" for p in featured_projects if p.get('image_url')
+    ]
+    assert all(
+        link['tabindex'] == '-1' and link['banner_link'] and link['has_img']
+        for link in home_banner_links
+    )
     for project in featured_projects:
-        detail = [l for l in home_card_links if l['href'] == f"/projects/{project['slug']}"]
+        detail = [l for l in home_exposed_links if l['href'] == f"/projects/{project['slug']}"]
         assert len(detail) == 1
         prefix = 'Case study' if project.get('case_study') else 'Project details'
         assert detail[0]['aria_label'] == f"{prefix}: {project['title']}"
@@ -299,14 +315,26 @@ def test_project_cards_expose_each_destination_once_with_project_names(client):
     other_section = projects_html.split('<!-- Other Projects -->', 1)[1].split('<!-- CTA Section -->', 1)[0]
 
     cs_links = _extract_links(case_studies_section)
+    assert all(not link['aria_hidden'] and link['tabindex'] != '-1' for link in cs_links)
     for study in case_studies():
         detail = [l for l in cs_links if l['href'] == f"/projects/{study['slug']}"]
         assert len(detail) == 1
         assert detail[0]['aria_label'] == f"Read the case study: {study['title']}"
 
-    other_links = _extract_links(other_section)
-    assert all(not link['has_img'] for link in other_links)
-    for project in [p for p in real_projects() if not p.get('case_study')]:
-        detail = [l for l in other_links if l['href'] == f"/projects/{project['slug']}"]
+    all_other_links = _extract_links(other_section)
+    other_exposed_links = [link for link in all_other_links if not link['aria_hidden']]
+    other_banner_links = [link for link in all_other_links if link['aria_hidden']]
+    other_projects = [p for p in real_projects() if not p.get('case_study')]
+
+    assert all(link['tabindex'] != '-1' and not link['has_img'] for link in other_exposed_links)
+    assert [link['href'] for link in other_banner_links] == [
+        f"/projects/{p['slug']}" for p in other_projects if p.get('image_url')
+    ]
+    assert all(
+        link['tabindex'] == '-1' and link['banner_link'] and link['has_img']
+        for link in other_banner_links
+    )
+    for project in other_projects:
+        detail = [l for l in other_exposed_links if l['href'] == f"/projects/{project['slug']}"]
         assert len(detail) == 1
         assert detail[0]['text'] == project['title']
