@@ -148,6 +148,8 @@ The `category` gives the post a filterable category page at `/blog/category/<slu
 
 The search meta description uses `search_description` when provided and falls back to `excerpt`. If a new post's excerpt exceeds 160 characters, provide an override of 160 characters or fewer using complete sentences from the excerpt. If no complete sentence fits, edit the excerpt to include a shorter summary sentence. Social-share (Open Graph and Twitter) descriptions and the RSS summary use the full excerpt.
 
+The RSS feed (`/feed.xml`) sets channel `<lastBuildDate>` to the newest published post's `date` at `00:00:00 +0000`, falling back to the current UTC time when no valid posts are published. Editing an existing post's excerpt, title, category, or body without changing the newest `date` leaves `<lastBuildDate>` and item `<pubDate>` values unchanged even when the feed XML changes.
+
 The sitemap description test checks every sitemap route for sentence-ending punctuation and a description of 160 characters or fewer. A few existing routes have recorded ceilings above 160 characters and can use any shorter description.
 
 An optional `image_url` supplies a hero image and must point to a real file under `static/images/`. A non-SVG hero image also becomes the post's social-share image.
