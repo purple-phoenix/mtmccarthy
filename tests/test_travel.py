@@ -871,3 +871,24 @@ def test_add_trip_preserves_nested_symlinks_without_dereferencing(repo, tmp_path
     preserved = repo / 'static' / 'images' / 'travel' / 'lisbon-2025' / 'notes' / 'ref.txt'
     assert preserved.is_symlink()
     assert os.readlink(preserved) == str(outside)
+
+
+def test_add_trip_rejects_symlinked_gallery_directory(repo, tmp_path):
+    target_dir = tmp_path / 'external-gallery'
+    target_dir.mkdir()
+    sentinel = target_dir / 'keep.txt'
+    sentinel.write_text('untouched', encoding='utf-8')
+    gallery_link = repo / 'static' / 'images' / 'travel' / 'lisbon-2025'
+    gallery_link.symlink_to(target_dir)
+
+    src = make_photo(tmp_path / 'symlink-gallery.jpg', size=(320, 240), color=(60, 120, 210))
+    with pytest.raises(ValueError, match='symlinked gallery'):
+        add_trip.main([
+            '--root', str(repo), '--slug', 'lisbon-2025', '--name', 'Lisbon',
+            '--country', 'Portugal', '--lat', '38.72', '--lng', '-9.14',
+            '--start', '2025-05-10', '--summary', 'Blocked.', str(src),
+        ])
+
+    assert gallery_link.is_symlink()
+    assert sentinel.read_text(encoding='utf-8') == 'untouched'
+    _assert_no_temp_leftovers(repo, ['lisbon-2025'])

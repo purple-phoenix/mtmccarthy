@@ -387,6 +387,10 @@ def main(argv=None) -> int:
 
     with _root_write_lock(root):
         existing = _read_manifest(travel_file)
+        if dest_dir.is_symlink():
+            raise ValueError(f'refusing to replace symlinked gallery directory: {dest_dir}')
+        if dest_dir.exists() and not dest_dir.is_dir():
+            raise ValueError(f'gallery path is not a directory: {dest_dir}')
         travel_images_dir.mkdir(parents=True, exist_ok=True)
         dest_mode = (
             stat.S_IMODE(dest_dir.stat().st_mode)
