@@ -14,9 +14,18 @@ folder into trips without any network access:
 
 Step by step:
   1. For every photo (jpg/jpeg/png/webp/tif), read the capture time and location
-     from the Takeout sidecar (<photo>.json, <photo>.supplemental-metadata.json,
-     or <stem>.json) first, then fall back to the image EXIF. Photos with no
-     location are skipped (listed in the proposal under "skipped").
+     from a verified Takeout sidecar first, then fall back to the image EXIF:
+     - exact sidecars (<photo>.json, then <photo>.supplemental-metadata.json)
+       when title is absent or matches the full photo filename;
+     - stem sidecar (<stem>.json) when title matches the full photo filename,
+       or when title is absent and no other photo in the folder shares that stem
+       or has that stem as its filename;
+     - truncated sidecars (same-folder .json starting literally with the first
+       40 characters of the stem) only when exactly one usable candidate has a
+       title matching the full photo filename.
+     Sidecars with conflicting titles, malformed JSON or nested field types, or
+     no usable timestamp/GPS are ignored; ambiguous matches fall back to EXIF,
+     and photos with no location or time are skipped ("skipped" in the proposal).
   2. Reverse-geocode OFFLINE to the nearest of ~400 bundled places
      (scripts/places.json: major cities, capitals, well-known destinations).
   3. Sort by time and cluster into trips: a photo joins the current trip when it
@@ -39,6 +48,7 @@ import argparse
 import json
 import math
 import re
+import stat
 import sys
 import unicodedata
 from datetime import datetime, timezone
@@ -55,6 +65,7 @@ PHOTO_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff'}
 DEFAULT_MAX_KM = 150.0
 DEFAULT_GAP_DAYS = 5.0
 EARTH_RADIUS_KM = 6371.0
+TRUNCATED_PREFIX_LEN = 40
 
 
 # ------------------------------------------------------------ geography
@@ -84,42 +95,161 @@ def slugify(text: str) -> str:
 
 # ------------------------------------------------------------- metadata
 
-def _sidecar_candidates(photo: Path):
-    yield photo.with_name(photo.name + '.json')
-    yield photo.with_name(photo.name + '.supplemental-metadata.json')
-    yield photo.with_suffix('.json')
-    # Takeout truncates long names; match any json starting with the stem.
-    for candidate in sorted(photo.parent.glob(photo.stem[:40] + '*.json')):
-        yield candidate
+def _file_identity(path: Path) -> tuple[int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _stem_sidecar_is_ambiguous(photo: Path) -> bool:
+    """True when another supported photo in the folder can also claim <stem>.json.
+
+    Another photo collides if it shares photo.stem (e.g. IMG_1.jpg and IMG_1.png)
+    or if its full filename equals photo.stem (e.g. IMG.jpg alongside IMG.jpg.png,
+    where IMG.jpg.json is IMG.jpg's exact sidecar). Fails closed (returns True)
+    if the folder cannot be listed.
+    """
+    stem_lower = photo.stem.lower()
+    photo_id = _file_identity(photo)
+    try:
+        entries = list(photo.parent.iterdir())
+    except OSError:
+        return True
+    for entry in entries:
+        if entry.name == photo.name:
+            continue
+        if entry.suffix.lower() not in PHOTO_EXTENSIONS:
+            continue
+        if entry.stem.lower() != stem_lower and entry.name.lower() != stem_lower:
+            continue
+        entry_id = _file_identity(entry)
+        if entry_id is not None and entry_id != photo_id:
+            return True
+    return False
+
+
+def _parse_sidecar(path: Path, photo_name: str, *, require_title: bool) -> dict | None:
+    """Parse one candidate sidecar; return None if invalid, conflicting, or unusable."""
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+
+    if 'title' in data:
+        title = data['title']
+        if not isinstance(title, str) or title != photo_name:
+            return None
+    elif require_title:
+        return None
+
+    taken_obj = None
+    if 'photoTakenTime' in data:
+        taken_obj = data['photoTakenTime']
+        if not isinstance(taken_obj, dict):
+            return None
+    geo_objs = []
+    for key in ('geoData', 'geoDataExif'):
+        if key in data:
+            geo_obj = data[key]
+            if not isinstance(geo_obj, dict):
+                return None
+            geo_objs.append(geo_obj)
+
+    taken = None
+    if taken_obj is not None:
+        stamp = taken_obj.get('timestamp')
+        if stamp is not None and not isinstance(stamp, bool):
+            try:
+                taken = datetime.fromtimestamp(int(stamp), tz=timezone.utc).replace(tzinfo=None)
+            except (TypeError, ValueError, OverflowError, OSError):
+                taken = None
+
+    lat = lng = None
+    for geo in geo_objs:
+        glat, glng = geo.get('latitude'), geo.get('longitude')
+        # Check coordinate bounds before math.isfinite so huge JSON integers cannot OverflowError.
+        if (isinstance(glat, (int, float)) and not isinstance(glat, bool)
+                and isinstance(glng, (int, float)) and not isinstance(glng, bool)
+                and -90.0 <= glat <= 90.0 and -180.0 <= glng <= 180.0
+                and math.isfinite(glat) and math.isfinite(glng)
+                and (glat, glng) != (0, 0)):
+            lat, lng = float(glat), float(glng)
+            break
+
+    if taken is None and lat is None:
+        return None
+    return {'lat': lat, 'lng': lng, 'taken': taken}
 
 
 def read_sidecar(photo: Path) -> dict | None:
-    """Capture time and GPS from a Google Takeout JSON sidecar, if one exists."""
-    for candidate in _sidecar_candidates(photo):
-        if not candidate.is_file():
+    """Capture time and GPS from a verified Google Takeout JSON sidecar, if one exists.
+
+    Matching order:
+      1. Exact sidecars (<photo>.json, then <photo>.supplemental-metadata.json),
+         requiring title to match photo.name when present.
+      2. Stem sidecar (<stem>.json), accepting a matching title or an absent title
+         when no other photo in the folder shares that stem or has that stem as its
+         filename.
+      3. Truncated sidecars in the same folder whose filename starts literally with
+         the first 40 characters of the stem and ends with .json, requiring a unique
+         usable candidate whose title equals photo.name.
+    """
+    seen_ids: set[tuple[int, int]] = set()
+
+    for candidate in (
+        photo.with_name(photo.name + '.json'),
+        photo.with_name(photo.name + '.supplemental-metadata.json'),
+    ):
+        file_id = _file_identity(candidate)
+        if file_id is None or file_id in seen_ids:
             continue
-        try:
-            data = json.loads(candidate.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
+        seen_ids.add(file_id)
+        parsed = _parse_sidecar(candidate, photo.name, require_title=False)
+        if parsed is not None:
+            return parsed
+
+    stem_candidate = photo.with_suffix('.json')
+    file_id = _file_identity(stem_candidate)
+    if file_id is not None and file_id not in seen_ids:
+        seen_ids.add(file_id)
+        parsed = _parse_sidecar(
+            stem_candidate,
+            photo.name,
+            require_title=_stem_sidecar_is_ambiguous(photo),
+        )
+        if parsed is not None:
+            return parsed
+
+    prefix = photo.stem[:TRUNCATED_PREFIX_LEN]
+    if not prefix:
+        return None
+    try:
+        entries = sorted(photo.parent.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return None
+
+    # Literal prefix comparison avoids glob wildcard expansion on [, ], ?, and *.
+    matches = []
+    for candidate in entries:
+        if not (candidate.name.startswith(prefix) and candidate.name.endswith('.json')):
             continue
-        if not isinstance(data, dict):
+        file_id = _file_identity(candidate)
+        if file_id is None or file_id in seen_ids:
             continue
-        taken = None
-        stamp = (data.get('photoTakenTime') or {}).get('timestamp')
-        if stamp is not None:
-            try:
-                taken = datetime.fromtimestamp(int(stamp), tz=timezone.utc).replace(tzinfo=None)
-            except (TypeError, ValueError, OverflowError):
-                taken = None
-        lat = lng = None
-        for key in ('geoData', 'geoDataExif'):
-            geo = data.get(key) or {}
-            glat, glng = geo.get('latitude'), geo.get('longitude')
-            if isinstance(glat, (int, float)) and isinstance(glng, (int, float)) and (glat, glng) != (0, 0):
-                lat, lng = float(glat), float(glng)
-                break
-        return {'lat': lat, 'lng': lng, 'taken': taken}
-    return None
+        seen_ids.add(file_id)
+        parsed = _parse_sidecar(candidate, photo.name, require_title=True)
+        if parsed is not None:
+            matches.append(parsed)
+            if len(matches) > 1:
+                return None
+
+    return matches[0] if len(matches) == 1 else None
 
 
 def read_photo_metadata(photo: Path) -> dict:
