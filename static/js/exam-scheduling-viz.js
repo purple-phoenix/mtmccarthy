@@ -329,7 +329,9 @@
     }
     reset();
 
-    function render(preserveScroll = false) {
+    // Restore focus to the equivalent button across innerHTML redraws, falling
+    // back to Reset when Step or Run All disables itself on completion.
+    function render(preserveScroll = false, focusControl = null) {
       const prevScroll = preserveScroll
         ? (container.querySelector('[role="region"]')?.scrollLeft || 0)
         : 0;
@@ -409,6 +411,7 @@
 
       stepBtn.onclick = () => {
         if (isDone) return;
+        const nextFocus = document.activeElement === stepBtn ? 'step' : null;
         if (stepPhase === 'find') {
           const result = bfsPath(residual, net.allNodes, net.S, net.T);
           if (!result) { isDone = true; } else { pendingPath = result; stepPhase = 'push'; }
@@ -423,11 +426,12 @@
             if (!check) isDone = true;
           }
         }
-        render(true);
+        render(true, nextFocus);
       };
 
       runBtn.onclick = () => {
         if (isDone) return;
+        const nextFocus = document.activeElement === runBtn ? 'run' : null;
         if (pendingPath && stepPhase === 'push') {
           pushFlow(residual, pendingPath.path, pendingPath.bottleneck);
           totalFlow += pendingPath.bottleneck;
@@ -439,10 +443,14 @@
           totalFlow += p.bottleneck;
         }
         isDone = true;
-        render(true);
+        render(true, nextFocus);
       };
 
-      resetBtn.onclick = () => { reset(); render(false); };
+      resetBtn.onclick = () => {
+        const nextFocus = document.activeElement === resetBtn ? 'reset' : null;
+        reset();
+        render(false, nextFocus);
+      };
 
       btnRow.appendChild(stepBtn);
       btnRow.appendChild(runBtn);
@@ -470,6 +478,13 @@
       container.appendChild(panel);
       if (prevScroll > 0) graphWrap.scrollLeft = prevScroll;
       scrollObserver = observeScrollRegionFocus(graphWrap);
+
+      if (focusControl) {
+        const controls = { step: stepBtn, run: runBtn, reset: resetBtn };
+        const target = controls[focusControl];
+        const nextBtn = target && !target.disabled ? target : resetBtn;
+        nextBtn.focus({ preventScroll: true });
+      }
     }
 
     render();
