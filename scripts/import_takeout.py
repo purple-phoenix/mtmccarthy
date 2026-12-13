@@ -24,8 +24,8 @@ Step by step:
        40 characters of the stem) only when exactly one usable candidate has a
        title matching the exported name.
      Compare NFC names case-insensitively, allowing replacement characters and
-     46/47-character stems. Only exact matches allow an omitted extension or
-     duplicate number. Ignore invalid optional geoDataExif values.
+     46/47-character stems. Only exact matches allow an omitted extension.
+     Match copy numbers on the JSON and photo. Ignore invalid optional geoDataExif values.
      Sidecars with conflicting titles, malformed JSON, invalid time/geoData objects, or
      no usable timestamp/GPS are ignored; ambiguous matches fall back to EXIF,
      and photos with no location or time are skipped ("skipped" in the proposal).
@@ -135,31 +135,50 @@ def _stem_sidecar_is_ambiguous(photo: Path) -> bool:
     return False
 
 
-_TAKEOUT_REPLACEMENTS = str.maketrans({c: '_' for c in '&?*:"<>|/\\'})
+_TAKEOUT_REPLACEMENTS = frozenset('''&?*:"<>|/\\'%''')
+_COPY_NUMBER = re.compile(r'\([0-9]+\)\Z')
+
+
+def _split_copy(stem: str) -> tuple[str, str]:
+    match = _COPY_NUMBER.search(stem)
+    return (stem[:match.start()], match.group()) if match else (stem, '')
+
+
+def _extension(suffix: str) -> str:
+    suffix = suffix.casefold()
+    return '.jpg' if suffix == '.jpeg' else suffix
+
+
+def _stem_matches(exported: str, original: str) -> bool:
+    """Each exported underscore can stand for one punctuation mark or symbol."""
+    return len(exported) == len(original) and all(
+        left.casefold() == right.casefold()
+        or (left == '_' and (right in _TAKEOUT_REPLACEMENTS
+                             or unicodedata.category(right)[0] in 'PS'))
+        for left, right in zip(exported, original)
+    )
 
 
 def _title_matches(title: str, photo_name: str, *, exact: bool) -> bool:
     """Compare the original title with the exported name, never as a pattern."""
     photo = Path(unicodedata.normalize('NFC', photo_name))
     original = unicodedata.normalize('NFC', title)
-    stem = photo.stem.casefold()
-    suffix = photo.suffix.casefold()
-    for name in (original, original.translate(_TAKEOUT_REPLACEMENTS)):
-        folded = name.casefold()
-        if exact and folded == stem:
-            return True
-        if not folded.endswith(suffix):
-            continue
-        titled_stem = folded[:-len(suffix)]
-        if titled_stem == stem:
-            return True
-        # Only the duplicate's own JSON can omit its numeric suffix.
-        if exact and re.sub(r'\([0-9]+\)$', '', stem) == titled_stem:
-            return True
-        # A shared 40-character lookup prefix alone is never evidence of a match.
-        if len(photo.stem) in (46, 47) and titled_stem.startswith(stem):
-            return True
-    return False
+    if exact and _stem_matches(photo.stem, original):
+        return True
+    # A title can contain a slash replaced by an underscore in the export.
+    titled_stem, dot, extension = original.rpartition('.')
+    if not dot or _extension(dot + extension) != _extension(photo.suffix):
+        return False
+    stem, number = _split_copy(photo.stem)
+    titled_stem, titled_number = _split_copy(titled_stem)
+    if titled_number and titled_number != number:
+        return False
+    # Takeout can add the copy number after truncating the original stem.
+    if len(stem) in (46, 47):
+        titled_stem = titled_stem[:len(stem)]
+    elif number and not titled_number and not exact:
+        return False
+    return _stem_matches(stem, titled_stem)
 
 
 def _parse_sidecar(
@@ -269,21 +288,28 @@ def read_sidecar(photo: Path) -> dict | None:
         return None
 
     # Literal prefix comparison avoids glob wildcard expansion on [, ], ?, and *.
+    photo_base, photo_number = _split_copy(photo.stem)
     matches = []
     for candidate in entries:
         if not (candidate.name.startswith(prefix) and candidate.name.endswith('.json')):
             continue
         # A neighbour's exact JSON can carry this photo's title (numbered copies).
         owner = candidate.stem.removesuffix('.supplemental-metadata')
-        owner = re.sub(r'\([0-9]+\)$', '', owner)
+        base, trailing_number = _split_copy(owner)
+        if trailing_number and (base.endswith('.supplemental-metadata')
+                                or Path(base).suffix.lower() in PHOTO_EXTENSIONS):
+            continue  # Unsupported number after the extension or metadata tag.
         named_photo = Path(owner)
         if named_photo.suffix.lower() in PHOTO_EXTENSIONS:
-            # A shortened JSON name may still retain the image extension.
-            if not (named_photo.suffix.lower() == photo.suffix.lower()
-                    and len(named_photo.stem) < len(photo.stem)
-                    and photo.stem.startswith(named_photo.stem)
-                    and not candidate.with_name(owner).exists()):
+            if candidate.with_name(owner).exists():
                 continue
+            if _extension(named_photo.suffix) != _extension(photo.suffix):
+                continue
+            base, trailing_number = _split_copy(named_photo.stem)
+            if not photo_base.startswith(base):
+                continue
+        if trailing_number != photo_number:
+            continue
         file_id = _file_identity(candidate, follow_symlinks=False)
         if file_id is None or file_id in seen_ids:
             continue

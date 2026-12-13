@@ -651,3 +651,48 @@ def test_main_writes_proposal_then_apply_ingests_trips(tmp_path):
 def test_apply_without_proposal_fails_clearly(tmp_path):
     with pytest.raises(SystemExit, match='no proposal'):
         takeout.main(['--apply', '--proposal', str(tmp_path / 'missing.json')])
+
+
+@pytest.mark.parametrize('ending', ['.json', '.supplemental-metadata.json'])
+@pytest.mark.parametrize(('filename', 'title'), [
+    ('Mum_s trip.jpg', "Mum's trip.jpg"),
+    ('100_ fun.jpg', '100% fun.jpg'),
+    ('Photo_1.jpg', 'Photo#1.jpg'),
+])
+def test_sanitized_punctuation(tmp_path, filename, title, ending):
+    write_sidecar(tmp_path / (filename + ending), title=title, stamp=LISBON_STAMP)
+    assert takeout.read_sidecar(tmp_path / filename) is not None
+
+
+@pytest.mark.parametrize('title', ['IMG 1.jpg', 'IMGa1.jpg', 'IMG21.jpg', 'IMG##1.jpg', 'other.jpg'])
+def test_underscore_is_not_a_wildcard(tmp_path, title):
+    write_sidecar(tmp_path / 'IMG_1.jpg.json', title=title, stamp=LISBON_STAMP)
+    assert takeout.read_sidecar(tmp_path / 'IMG_1.jpg') is None
+
+
+@pytest.mark.parametrize('title', ['IMG_1234.jpg', 'IMG_1234.JPEG'])
+@pytest.mark.parametrize('neighbour', [False, True])
+def test_jpeg_sidecar_owner(tmp_path, title, neighbour):
+    jpg = tmp_path / 'IMG_1234.jpg'
+    jpeg = tmp_path / 'IMG_1234.jpeg'
+    jpg.touch()
+    if neighbour:
+        jpeg.touch()
+    write_sidecar(tmp_path / 'IMG_1234.jpeg.json', title=title, stamp=LISBON_STAMP)
+    assert (takeout.read_sidecar(jpg) is None) == neighbour
+    if neighbour:
+        assert takeout.read_sidecar(jpeg) is not None
+
+
+@pytest.mark.parametrize('sidecar', [LONG_STEM + '(1).jpg.json', LONG_STEM[:46] + '(1).json'])
+@pytest.mark.parametrize('number', ['', '(1)', '(2)'])
+def test_long_copy_owner(tmp_path, sidecar, number):
+    write_sidecar(tmp_path / sidecar, title=LONG_STEM + '18_HDR.jpg', stamp=LISBON_STAMP)
+    assert (takeout.read_sidecar(tmp_path / (LONG_STEM + number + '.jpg')) is not None) == (number == '(1)')
+
+
+@pytest.mark.parametrize('ending', ['.jpg(1).json', '.jpg.supplemental-metadata(1).json'])
+def test_unsupported_copy_layout(tmp_path, ending):
+    write_sidecar(tmp_path / ('IMG_1' + ending), title='IMG_1.jpg', stamp=LISBON_STAMP)
+    for name in ('IMG_1.jpg', 'IMG_1(1).jpg'):
+        assert takeout.read_sidecar(tmp_path / name) is None
