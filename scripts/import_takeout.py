@@ -16,14 +16,17 @@ Step by step:
   1. For every photo (jpg/jpeg/png/webp/tif), read the capture time and location
      from a verified Takeout sidecar first, then fall back to the image EXIF:
      - exact sidecars (<photo>.json, then <photo>.supplemental-metadata.json)
-       when title is absent or matches the full photo filename;
-     - stem sidecar (<stem>.json) when title matches the full photo filename,
+       when title is absent or matches the exported name;
+     - stem sidecar (<stem>.json) when title matches the exported name,
        or when title is absent and no other photo in the folder shares that stem
        or has that stem as its filename;
      - truncated sidecars (same-folder .json starting literally with the first
        40 characters of the stem) only when exactly one usable candidate has a
-       title matching the full photo filename.
-     Sidecars with conflicting titles, malformed JSON or nested field types, or
+       title matching the exported name.
+     Compare NFC names case-insensitively, allowing replacement characters and
+     46/47-character stems. Only exact matches allow an omitted extension or
+     duplicate number. Ignore invalid optional geoDataExif values.
+     Sidecars with conflicting titles, malformed JSON, invalid time/geoData objects, or
      no usable timestamp/GPS are ignored; ambiguous matches fall back to EXIF,
      and photos with no location or time are skipped ("skipped" in the proposal).
   2. Reverse-geocode OFFLINE to the nearest of ~400 bundled places
@@ -95,9 +98,9 @@ def slugify(text: str) -> str:
 
 # ------------------------------------------------------------- metadata
 
-def _file_identity(path: Path) -> tuple[int, int] | None:
+def _file_identity(path: Path, *, follow_symlinks: bool = True) -> tuple[int, int] | None:
     try:
-        st = path.stat()
+        st = path.stat(follow_symlinks=follow_symlinks)
     except OSError:
         return None
     if not stat.S_ISREG(st.st_mode):
@@ -132,7 +135,36 @@ def _stem_sidecar_is_ambiguous(photo: Path) -> bool:
     return False
 
 
-def _parse_sidecar(path: Path, photo_name: str, *, require_title: bool) -> dict | None:
+_TAKEOUT_REPLACEMENTS = str.maketrans({c: '_' for c in '&?*:"<>|/\\'})
+
+
+def _title_matches(title: str, photo_name: str, *, exact: bool) -> bool:
+    """Compare the original title with the exported name, never as a pattern."""
+    photo = Path(unicodedata.normalize('NFC', photo_name))
+    original = unicodedata.normalize('NFC', title)
+    stem = photo.stem.casefold()
+    suffix = photo.suffix.casefold()
+    for name in (original, original.translate(_TAKEOUT_REPLACEMENTS)):
+        folded = name.casefold()
+        if exact and folded == stem:
+            return True
+        if not folded.endswith(suffix):
+            continue
+        titled_stem = folded[:-len(suffix)]
+        if titled_stem == stem:
+            return True
+        # Only the duplicate's own JSON can omit its numeric suffix.
+        if exact and re.sub(r'\([0-9]+\)$', '', stem) == titled_stem:
+            return True
+        # A shared 40-character lookup prefix alone is never evidence of a match.
+        if len(photo.stem) in (46, 47) and titled_stem.startswith(stem):
+            return True
+    return False
+
+
+def _parse_sidecar(
+    path: Path, photo_name: str, *, require_title: bool, exact: bool = False,
+) -> dict | None:
     """Parse one candidate sidecar; return None if invalid, conflicting, or unusable."""
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
@@ -143,7 +175,7 @@ def _parse_sidecar(path: Path, photo_name: str, *, require_title: bool) -> dict 
 
     if 'title' in data:
         title = data['title']
-        if not isinstance(title, str) or title != photo_name:
+        if not isinstance(title, str) or not _title_matches(title, photo_name, exact=exact):
             return None
     elif require_title:
         return None
@@ -158,6 +190,8 @@ def _parse_sidecar(path: Path, photo_name: str, *, require_title: bool) -> dict 
         if key in data:
             geo_obj = data[key]
             if not isinstance(geo_obj, dict):
+                if key == 'geoDataExif':
+                    continue
                 return None
             geo_objs.append(geo_obj)
 
@@ -198,7 +232,7 @@ def read_sidecar(photo: Path) -> dict | None:
          filename.
       3. Truncated sidecars in the same folder whose filename starts literally with
          the first 40 characters of the stem and ends with .json, requiring a unique
-         usable candidate whose title equals photo.name.
+         usable candidate whose title matches the exported name.
     """
     seen_ids: set[tuple[int, int]] = set()
 
@@ -206,16 +240,16 @@ def read_sidecar(photo: Path) -> dict | None:
         photo.with_name(photo.name + '.json'),
         photo.with_name(photo.name + '.supplemental-metadata.json'),
     ):
-        file_id = _file_identity(candidate)
+        file_id = _file_identity(candidate, follow_symlinks=False)
         if file_id is None or file_id in seen_ids:
             continue
         seen_ids.add(file_id)
-        parsed = _parse_sidecar(candidate, photo.name, require_title=False)
+        parsed = _parse_sidecar(candidate, photo.name, require_title=False, exact=True)
         if parsed is not None:
             return parsed
 
     stem_candidate = photo.with_suffix('.json')
-    file_id = _file_identity(stem_candidate)
+    file_id = _file_identity(stem_candidate, follow_symlinks=False)
     if file_id is not None and file_id not in seen_ids:
         seen_ids.add(file_id)
         parsed = _parse_sidecar(
@@ -239,7 +273,18 @@ def read_sidecar(photo: Path) -> dict | None:
     for candidate in entries:
         if not (candidate.name.startswith(prefix) and candidate.name.endswith('.json')):
             continue
-        file_id = _file_identity(candidate)
+        # A neighbour's exact JSON can carry this photo's title (numbered copies).
+        owner = candidate.stem.removesuffix('.supplemental-metadata')
+        owner = re.sub(r'\([0-9]+\)$', '', owner)
+        named_photo = Path(owner)
+        if named_photo.suffix.lower() in PHOTO_EXTENSIONS:
+            # A shortened JSON name may still retain the image extension.
+            if not (named_photo.suffix.lower() == photo.suffix.lower()
+                    and len(named_photo.stem) < len(photo.stem)
+                    and photo.stem.startswith(named_photo.stem)
+                    and not candidate.with_name(owner).exists()):
+                continue
+        file_id = _file_identity(candidate, follow_symlinks=False)
         if file_id is None or file_id in seen_ids:
             continue
         seen_ids.add(file_id)

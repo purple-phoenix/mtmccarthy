@@ -179,6 +179,71 @@ def propose(folder):
     return takeout.build_proposal(takeout.scan_folder(folder), PLACES, base=folder)
 
 
+LONG_STEM = 'a5025662-cb40-45dd-be98-684ee48aa226_IMG_202108'
+
+
+@pytest.mark.parametrize(('filename', 'title'), [
+    (LONG_STEM + '.jpg', LONG_STEM + '18_122959697_HDR.jpg'),
+    (LONG_STEM[:-1] + '.jpg', LONG_STEM + '18_122959697_HDR.jpg'),
+    ('Us _ friends.jpg', 'Us & friends.jpg'),
+    ('Who_.jpg', 'Who?.jpg'),
+    ('Cafe\u0301.jpg', 'Café.jpg'),
+    ('Sunset.jpg', 'Sunset'),
+    ('Sunset.jpg', 'SUNSET.JPG'),
+    ('IMG_1(1).jpg', 'IMG_1.jpg'),
+])
+def test_exported_title(tmp_path, filename, title):
+    photo = tmp_path / filename
+    write_sidecar(tmp_path / (filename + '.json'), title=title, stamp=LISBON_STAMP)
+    assert takeout.read_sidecar(photo)['taken'] == datetime(2024, 1, 1)
+
+
+@pytest.mark.parametrize('ending', ['.json', '.jpg.json'])
+def test_exported_title_short_json_name(tmp_path, ending):
+    write_sidecar(tmp_path / (LONG_STEM[:40] + ending),
+                  title=LONG_STEM + '18_122959697_HDR.jpg', stamp=LISBON_STAMP)
+    assert takeout.read_sidecar(tmp_path / (LONG_STEM + '.jpg')) is not None
+
+
+@pytest.mark.parametrize('bad_exif', [None, 'invalid', []])
+def test_optional_geo_exif(tmp_path, bad_exif):
+    write_sidecar(tmp_path / 'IMG.jpg.json', title='IMG.jpg', stamp=LISBON_STAMP,
+                  geo=(38.72, -9.14), extra={'geoDataExif': bad_exif})
+    assert takeout.read_sidecar(tmp_path / 'IMG.jpg') == {
+        'taken': datetime(2024, 1, 1), 'lat': 38.72, 'lng': -9.14,
+    }
+
+
+@pytest.mark.parametrize(('filename', 'title'), [
+    ('IMG_1.jpg', 'IMG_2.jpg'),
+    ('IMG_1.jpg', 'IMG_10.jpg'),
+    ('trip[1].jpg', 'trip1.jpg'),
+    (LONG_STEM[:40] + '.jpg', LONG_STEM + '.jpg'),
+    (LONG_STEM + '.jpg', LONG_STEM[:-1] + '9_more.jpg'),
+    (LONG_STEM + '.jpg', LONG_STEM + '18.png'),
+])
+def test_conflicting_exact_title(tmp_path, filename, title):
+    write_sidecar(tmp_path / (filename + '.json'), title=title, stamp=LISBON_STAMP)
+    assert takeout.read_sidecar(tmp_path / filename) is None
+
+
+@pytest.mark.parametrize('sidecar', [
+    'IMG_1(1).jpg.json', 'IMG_1(1).jpg.supplemental-metadata.json', 'IMG_1.jpg(1).json',
+])
+def test_duplicate_sidecar_does_not_supply_original(tmp_path, sidecar):
+    write_sidecar(tmp_path / sidecar, title='IMG_1.jpg', stamp=LISBON_STAMP)
+    assert takeout.read_sidecar(tmp_path / 'IMG_1.jpg') is None
+
+
+@pytest.mark.parametrize('broken', [True, False])
+def test_ignore_symlink_sidecar(tmp_path, broken):
+    target = tmp_path / 'other.json'
+    if not broken:
+        write_sidecar(target, title='IMG.jpg', stamp=LISBON_STAMP)
+    (tmp_path / 'IMG.jpg.json').symlink_to(target)
+    assert takeout.read_sidecar(tmp_path / 'IMG.jpg') is None
+
+
 def test_short_stem_ignores_neighbour_sidecar_and_separates_trips(tmp_path):
     solo = tmp_path / 'solo'
     solo.mkdir()
@@ -358,7 +423,7 @@ def test_exact_and_supplemental_priority_and_conflicting_titles(tmp_path):
     ]
 
 
-@pytest.mark.parametrize('bad_field', ['photoTakenTime', 'geoData', 'geoDataExif'])
+@pytest.mark.parametrize('bad_field', ['photoTakenTime', 'geoData'])
 def test_malformed_nested_string_field_is_rejected_without_throwing(tmp_path, bad_field):
     with_siblings = tmp_path / 'with_siblings'
     with_siblings.mkdir()
@@ -433,7 +498,7 @@ def test_malformed_json_wrong_types_and_unusable_objects_fall_through(tmp_path):
     assert proposal['skipped'] == ['IMG_1.jpg']
 
 
-@pytest.mark.parametrize('null_field', ['title', 'photoTakenTime', 'geoData', 'geoDataExif'])
+@pytest.mark.parametrize('null_field', ['title', 'photoTakenTime', 'geoData'])
 def test_explicit_json_null_field_is_rejected_and_falls_through(tmp_path, null_field):
     write_photo(tmp_path / 'IMG_1.jpg', size=(8, 8), gps=PARIS_GPS, taken=PARIS_TAKEN)
     payload = {
