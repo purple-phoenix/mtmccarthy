@@ -5,6 +5,7 @@ timeout/failure fallbacks, the per-request timeout wiring, the overall
 fetch deadline, and the 5-minute result cache (including empty results).
 """
 import json
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -486,6 +487,100 @@ def test_parse_pgn_games_falls_back_to_legacy_tags():
     assert game['date'] == '2024.03.11'
     assert game['opening'] == 'Scandinavian Defense'
     assert game['url'] == 'https://www.chess.com/game/live/123456789'
+
+
+def pgn_game(white, **tags):
+    """Build one Chess.com PGN block from synthetic tags."""
+    tags = {'White': white, 'Black': 'rival', 'Result': '1-0', **tags}
+    return '\n'.join(f'[{key} "{value}"]' for key, value in tags.items()) + '\n\n1. e4 1-0'
+
+
+@pytest.mark.parametrize('utc_date', ['2024.02.29', '2000.02.29', '2023.02.28', '2024.12.31'])
+def test_parse_pgn_games_prefers_real_utc_dates(utc_date):
+    game, = site.parse_pgn_games(
+        pgn_game('a', Date='2024.03.11', UTCDate=utc_date, UTCTime='23:59:59'))
+
+    assert (game['date'], game['utc_time']) == (utc_date, '23:59:59.000')
+
+
+IMPOSSIBLE_OR_UNKNOWN_DATES = [
+    '2023.02.29', '1900.02.29', '2024.02.30', '2024.04.31', '2024.19.12', '2024.00.12',
+    '2024.03.00', '2024.03.32', '0000.03.12', '????.??.??', '2024.??.??', '2024.03.??',
+    '2024.3.12', '2024-03-12', '٢٠٢٤.٠٣.١٢', '',
+]
+
+
+@pytest.mark.parametrize('utc_date', IMPOSSIBLE_OR_UNKNOWN_DATES)
+def test_parse_pgn_games_uses_date_tag_without_utc_time_when_utc_date_is_invalid(utc_date):
+    game, = site.parse_pgn_games(
+        pgn_game('a', Date='2024.03.11', UTCDate=utc_date, UTCTime='12:00:00'))
+
+    assert game['date'] == '2024.03.11'
+    assert 'utc_time' not in game
+
+
+@pytest.mark.parametrize('date', IMPOSSIBLE_OR_UNKNOWN_DATES)
+def test_parse_pgn_games_leaves_games_without_a_real_date_undated(date):
+    game, = site.parse_pgn_games(pgn_game('a', Date=date, UTCDate='????.??.??', UTCTime='12:00:00'))
+
+    assert game['date'] == ''
+    assert 'utc_time' not in game
+
+
+@pytest.mark.parametrize('utc_time', [
+    '24:00:00', '29:10:00', '12:60:00', '12:00:60', '??:??:??', '1:02:03', '12:00', '١٢:٠٠:٠٠', '',
+])
+def test_parse_pgn_games_keeps_utc_date_when_utc_time_is_invalid(utc_time):
+    game, = site.parse_pgn_games(
+        pgn_game('a', Date='2024.03.11', UTCDate='2024.03.12', UTCTime=utc_time))
+
+    assert game['date'] == '2024.03.12'
+    assert 'utc_time' not in game
+
+
+def test_chess_page_orders_impossible_dates_behind_real_ones(client, monkeypatch):
+    """Bad timestamps must not win a slot before truncation or lead the merged page."""
+    newest_archive = '\n\n\n'.join([
+        pgn_game('undated', Date='????.??.??', UTCDate='????.??.??', UTCTime='??:??:??'),
+        pgn_game('undated-month-19', Date='2024.19.12', UTCDate='2024.19.12', UTCTime='10:00:00'),
+        pgn_game('fallback-mar-09', Date='2024.03.09', UTCDate='2024.19.12', UTCTime='23:00:00'),
+        pgn_game('hour-29-mar-10', Date='2024.03.10', UTCDate='2024.03.10', UTCTime='29:00:00'),
+        pgn_game('real-mar-10', Date='2024.03.10', UTCDate='2024.03.10', UTCTime='08:00:00'),
+        pgn_game('real-mar-12', Date='2024.03.11', UTCDate='2024.03.12', UTCTime='00:20:00'),
+        pgn_game('real-feb-29', Date='2024.02.29', UTCDate='2024.02.29', UTCTime='09:00:00'),
+    ])
+    lichess = '\n'.join(json.dumps({
+        'id': name,
+        'players': {'white': {'user': {'name': name}}, 'black': {'user': {'name': 'rival'}}},
+        **({'createdAt': int(started.timestamp() * 1000)} if started else {}),
+    }) for name, started in [
+        ('lichess-mar-12', datetime(2024, 3, 12, 0, 30, tzinfo=timezone.utc)),
+        ('lichess-mar-10', datetime(2024, 3, 10, 7, 0, tzinfo=timezone.utc)),
+        ('lichess-undated', None),
+    ])
+
+    def fake_get(url, **kwargs):
+        if url.endswith('/games/archives'):
+            return FakeResponse(json_data={'archives': ['https://api.chess.com/pub/player/x/games/2024/03']})
+        if url.endswith('/2024/03/pgn'):
+            return FakeResponse(text=newest_archive)
+        if url.startswith('https://lichess.org/'):
+            return FakeResponse(text=lichess)
+        raise AssertionError(f'unexpected URL {url}')
+
+    monkeypatch.setattr(site.requests, 'get', fake_get)
+
+    # Five of the seven games fit, so both undated ones are cut.
+    assert [game['white'] for game in site.fetch_chess_com_games(max_games=5)] == [
+        'real-mar-12', 'real-mar-10', 'hour-29-mar-10', 'fallback-mar-09', 'real-feb-29',
+    ]
+
+    page = client.get('/chess').get_data(as_text=True)
+    assert re.findall(r'(?:real|hour|fallback|undated|lichess)-[\w-]+(?=</div>)', page) == [
+        'lichess-mar-12', 'real-mar-12', 'real-mar-10', 'lichess-mar-10', 'hour-29-mar-10',
+        'fallback-mar-09', 'real-feb-29', 'lichess-undated',
+    ]
+    assert '????.??.??' not in page and '2024.19.12' not in page
 
 
 def test_parse_pgn_games_rejects_offsite_game_links():

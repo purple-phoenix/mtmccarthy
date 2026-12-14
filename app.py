@@ -457,7 +457,9 @@ def format_time_control(time_control_str):
         return time_control_str
 
 def _chess_game_sort_key(game):
-    # UTC dates and times are zero-padded so they sort chronologically.
+    # Dates and times are real and zero-padded, so as text they sort
+    # chronologically. An undated game's '' comes after every dated game
+    # in the newest-first order.
     return game.get('date', ''), game.get('utc_time', '')
 
 def fetch_chess_com_games(username='mtmccarthy14', max_games=10):
@@ -505,6 +507,24 @@ def _fetch_chess_com_archive(archive_url, headers):
         print(f"Error fetching Chess.com archive: {e}")
         return None
 
+def _valid_pgn_value(value, pattern, time_format):
+    """Return a date or time tag if it is zero-padded and real, else ''."""
+    # The pattern is needed too: strptime accepts unpadded fields and
+    # non-ASCII digits, and both would break the text sort order.
+    if not re.fullmatch(pattern, value):
+        return ''
+    try:
+        datetime.strptime(value, time_format)
+    except ValueError:
+        return ''
+    return value
+
+def _valid_pgn_date(value):
+    return _valid_pgn_value(value, r'[0-9]{4}\.[0-9]{2}\.[0-9]{2}', '%Y.%m.%d')
+
+def _valid_pgn_time(value):
+    return _valid_pgn_value(value, r'[0-9]{2}:[0-9]{2}:[0-9]{2}', '%H:%M:%S')
+
 def parse_pgn_games(pgn_text):
     """Parse game metadata from a Chess.com PGN archive."""
     games = []
@@ -521,20 +541,20 @@ def parse_pgn_games(pgn_text):
         if 'White' not in tags or 'Black' not in tags:
             continue
 
-        utc_date = tags.get('UTCDate', '')
-        utc_time = tags.get('UTCTime', '')
-        has_utc_date = re.fullmatch(r'\d{4}\.\d{2}\.\d{2}', utc_date)
+        utc_date = _valid_pgn_date(tags.get('UTCDate', ''))
+        utc_time = _valid_pgn_time(tags.get('UTCTime', ''))
         game = {
             'platform': 'Chess.com',
             'white': tags['White'],
             'black': tags['Black'],
             'result': tags.get('Result', ''),
-            'date': utc_date if has_utc_date else tags.get('Date', ''),
+            'date': utc_date or _valid_pgn_date(tags.get('Date', '')),
             'time_control': format_time_control(tags.get('TimeControl')),
             'eco': tags.get('ECO', ''),
             'opening': tags.get('Opening', 'Unknown'),
         }
-        if has_utc_date and re.fullmatch(r'\d{2}:\d{2}:\d{2}', utc_time):
+        # A UTC time only belongs with its own UTC date, not the fallback Date.
+        if utc_date and utc_time:
             game['utc_time'] = f'{utc_time}.000'
 
         link = tags.get('Link', '')
