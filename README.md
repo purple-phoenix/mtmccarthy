@@ -93,7 +93,7 @@ revealed min-cut result.
 .
 ├── app.py                 # Main Flask application
 ├── requirements.txt       # Python dependencies
-├── requirements-dev.txt   # Test dependencies (pytest, Playwright)
+├── requirements-dev.txt   # Test dependencies (pytest, Playwright, Pillow, pypdfium2)
 ├── pytest.ini             # Pytest configuration (e2e marker)
 ├── README.md             # This file
 ├── DEPLOYMENT.md          # Deployment and preview runbook
