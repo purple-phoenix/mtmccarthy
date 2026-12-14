@@ -21,27 +21,30 @@ def printed_resume(request, page, app_server):
     document.close()
 
 
-def darkest_pixels(document, text):
-    """The darkest grey level inside each place the text appears."""
+def faintest_letters(document, text):
+    """For each place the text appears, the darkest pixel of its faintest letter."""
     found = []
     for sheet in document:
         text_page = sheet.get_textpage()
         image = sheet.render(scale=RENDER_SCALE).to_pil().convert('L')
+        height = sheet.get_height()
         search = text_page.search(text, match_case=True, match_whole_word=True)
         while match := search.get_next():
-            boxes = [text_page.get_charbox(i) for i in range(match[0], match[0] + match[1])]
-            left, right = min(b[0] for b in boxes), max(b[2] for b in boxes)
-            bottom, top = min(b[1] for b in boxes), max(b[3] for b in boxes)
-            height = sheet.get_height()
-            found.append(image.crop([round(edge * RENDER_SCALE) for edge in (
-                left, height - top, right, height - bottom)]).getextrema()[0])
+            letters = []
+            for index in range(match[0], match[0] + match[1]):
+                if text_page.get_text_range(index, 1).isspace():
+                    continue
+                left, bottom, right, top = text_page.get_charbox(index)
+                letters.append(image.crop([round(edge * RENDER_SCALE) for edge in (
+                    left, height - top, right, height - bottom)]).getextrema()[0])
+            found.append(max(letters))
     return found
 
 
 def test_name_and_section_headings_print_dark_without_backgrounds(printed_resume):
-    darkest = {text: darkest_pixels(printed_resume, text) for text in HEADINGS}
-    assert all(darkest.values()), f'missing from the printed resume: {darkest}'
-    assert all(level <= DARK for levels in darkest.values() for level in levels), darkest
+    faintest = {text: faintest_letters(printed_resume, text) for text in HEADINGS}
+    assert all(faintest.values()), f'missing from the printed resume: {faintest}'
+    assert all(level <= DARK for levels in faintest.values() for level in levels), faintest
 
 
 def test_skip_link_is_not_printed(printed_resume):
