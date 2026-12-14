@@ -437,9 +437,11 @@ def test_chess_route_does_not_retry_cold_outage_within_ttl(client, monkeypatch):
 @pytest.mark.parametrize('raw,expected', [
     ('900+10', '15+10'),
     ('300+0', '5+0'),
-    ('5+3', '5+3'),
+    ('5+3', '0:05+3'),
     ('600', '10'),
-    ('30', '30'),
+    ('30', '0:30'),
+    ('3630+30', '60:30+30'),
+    ('0+3', '0+3'),
     ('Unknown', 'Unknown'),
     ('', 'Unknown'),
     (None, 'Unknown'),
@@ -447,6 +449,72 @@ def test_chess_route_does_not_retry_cold_outage_within_ttl(client, monkeypatch):
 ])
 def test_format_time_control(raw, expected):
     assert site.format_time_control(raw) == expected
+
+
+def _rendered_clocks(client, monkeypatch, time_control, clock):
+    """Load /chess with one game per platform; return each card's clock label."""
+    pgn = '[White "mtmccarthy14"]\n[Black "rival"]\n[Result "1-0"]'
+    if time_control is not None:
+        pgn += f'\n[TimeControl "{time_control}"]'
+    game = {'id': 'abcd1234', 'players': {}}
+    if clock is not None:
+        game['clock'] = clock
+
+    def fake_get(url, **kwargs):
+        if url.endswith('/games/archives'):
+            return FakeResponse(json_data={'archives': ['https://api.chess.com/2024/03']})
+        return FakeResponse(text=pgn if url.endswith('/pgn') else json.dumps(game))
+
+    monkeypatch.setattr(site.requests, 'get', fake_get)
+    response = client.get('/chess')
+    assert response.status_code == 200
+    assert [len(games) for games in site._games_cache['data'].values()] == [1, 1]
+
+    labels = {}
+    # Each card starts with its platform badge and shows its clock last.
+    cards = re.split(r'<span[^>]*>\s*(Chess\.com|Lichess)\s*</span>', response.get_data(as_text=True))
+    for platform, card in zip(cards[1::2], cards[2::2]):
+        label = re.search(r'fa-clock[^>]*></i>([^<]*)</span>', card)
+        labels[platform] = label[1] if label else None
+    assert set(labels) == {'Chess.com', 'Lichess'}
+    return labels
+
+
+@pytest.mark.parametrize('increment', [None, 0, 3])
+@pytest.mark.parametrize('seconds,base', [
+    (30, '0:30'),
+    (60, '1'),
+    (90, '1:30'),
+    (120, '2'),
+    (900, '15'),
+    (1800, '30'),
+])
+def test_chess_page_shows_exact_clock(client, monkeypatch, seconds, base, increment):
+    time_control, clock = str(seconds), {'initial': seconds}
+    if increment is not None:
+        time_control += f'+{increment}'
+        clock['increment'] = increment
+
+    assert _rendered_clocks(client, monkeypatch, time_control, clock) == {
+        'Chess.com': base if increment is None else f'{base}+{increment}',
+        'Lichess': f'{base}+{increment or 0}',
+    }
+
+
+@pytest.mark.parametrize('time_control', ['?', '-', '1/86400', '40/9000:300', '*180', '90+3+7', '90+', '90.5+3'])
+def test_chess_page_keeps_unsupported_pgn_controls(client, monkeypatch, time_control):
+    assert _rendered_clocks(client, monkeypatch, time_control, None) == {
+        'Chess.com': time_control, 'Lichess': None,
+    }
+
+
+@pytest.mark.parametrize('clock', [
+    None, {}, [], {'increment': 3}, {'initial': None}, {'initial': 'weird', 'increment': 3},
+    {'initial': 90.5, 'increment': 3}, {'initial': True}, {'initial': -90, 'increment': 3},
+    {'initial': 90, 'increment': None}, {'initial': 90, 'increment': 1.5},
+])
+def test_chess_page_hides_incomplete_clocks(client, monkeypatch, clock):
+    assert _rendered_clocks(client, monkeypatch, None, clock) == {'Chess.com': None, 'Lichess': None}
 
 
 def test_parse_pgn_games_extracts_tags():
