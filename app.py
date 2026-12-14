@@ -1,4 +1,4 @@
-from flask import Flask, render_template, abort, request, Response, url_for
+from flask import Flask, render_template, abort, redirect, request, Response, url_for
 import os
 import markdown
 from datetime import datetime, timezone
@@ -39,6 +39,13 @@ app.config['SECRET_KEY'] = _secret_key
 
 @app.errorhandler(404)
 def page_not_found(error):
+    if request.method in ('GET', 'HEAD') and request.path.endswith('/'):
+        # Redirect only to an address the site itself lists, never to one
+        # built from the request, so `//other.example/` cannot leave the site.
+        path = request.path[:-1]
+        if any(page['path'] == path for page in public_pages()):
+            query = request.query_string.decode(errors='replace')
+            return redirect(f'{path}?{query}' if query else path, code=301)
     return render_template('404.html'), 404
 
 
@@ -802,8 +809,8 @@ def robots_txt():
     body = f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n"
     return Response(body, mimetype='text/plain')
 
-@app.route('/sitemap.xml')
-def sitemap_xml():
+def public_pages():
+    """Every public page's path and last-modified date, as listed in the sitemap."""
     posts = load_blog_posts()
     latest = posts[0]['date'].strftime('%Y-%m-%d') if posts else None
 
@@ -817,23 +824,23 @@ def sitemap_xml():
     for path in static_paths:
         # Homepage and blog index surface the latest posts, so use the newest post date
         lastmod = latest if path in ('/', '/blog') else None
-        pages.append({'loc': f'{SITE_URL}{path}', 'lastmod': lastmod})
+        pages.append({'path': path, 'lastmod': lastmod})
 
     for project in load_projects():
         if project.get('slug'):
-            pages.append({'loc': f"{SITE_URL}/projects/{project['slug']}", 'lastmod': None})
+            pages.append({'path': f"/projects/{project['slug']}", 'lastmod': None})
 
     for slug in STUDY_TOOLS:
-        pages.append({'loc': f'{SITE_URL}/study/{slug}', 'lastmod': None})
+        pages.append({'path': f'/study/{slug}', 'lastmod': None})
 
     for post in posts:
-        pages.append({'loc': f"{SITE_URL}/blog/{post['slug']}",
+        pages.append({'path': f"/blog/{post['slug']}",
                       'lastmod': post['date'].strftime('%Y-%m-%d')})
 
     # Category listing pages change when their newest post does
     for slug, category in get_blog_categories(posts).items():
         newest = max(p['date'] for p in category['posts'])
-        pages.append({'loc': f"{SITE_URL}/blog/category/{slug}",
+        pages.append({'path': f"/blog/category/{slug}",
                       'lastmod': newest.strftime('%Y-%m-%d')})
 
     for slug in BLOG_SERIES:
@@ -841,9 +848,15 @@ def sitemap_xml():
         if not series:
             continue
         newest = max(p['date'] for p in series['posts'])
-        pages.append({'loc': f'{SITE_URL}/blog/series/{slug}',
+        pages.append({'path': f'/blog/series/{slug}',
                       'lastmod': newest.strftime('%Y-%m-%d')})
 
+    return pages
+
+@app.route('/sitemap.xml')
+def sitemap_xml():
+    pages = [{'loc': f"{SITE_URL}{page['path']}", 'lastmod': page['lastmod']}
+             for page in public_pages()]
     xml = render_template('sitemap.xml', pages=pages)
     return Response(xml, mimetype='application/xml')
 
