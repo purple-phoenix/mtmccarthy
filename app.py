@@ -431,16 +431,17 @@ def format_time_control(time_control_str):
     """Show a clock given in seconds as minutes, or minutes:seconds if uneven.
 
     '900+10' -> '15+10', '90+3' -> '1:30+3'. Increments stay in seconds.
+    Leading zeros are dropped.
     Any other form (such as '1/86400' or '40/9000:300') is returned unchanged.
     """
     if not time_control_str:
         return 'Unknown'
-    match = re.fullmatch(r'([0-9]{1,9})(\+[0-9]+)?', time_control_str)
+    match = re.fullmatch(r'0*(0|[1-9][0-9]{0,8})(?:\+0*(0|[1-9][0-9]*))?', time_control_str)
     if not match:
         return time_control_str
     minutes, seconds = divmod(int(match[1]), 60)
     base = f'{minutes}:{seconds:02}' if seconds else str(minutes)
-    return base + (match[2] or '')
+    return f'{base}+{match[2]}' if match[2] else base
 
 def format_lichess_clock(clock):
     """Format a Lichess clock object, or return 'Unknown' if it is incomplete."""
