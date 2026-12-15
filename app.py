@@ -435,33 +435,30 @@ def format_trip_dates(trip):
     return f"{start.strftime('%b %-d')} – {end.strftime('%-d, %Y')}"
 
 def format_time_control(time_control_str):
-    """Convert time control to minutes format (e.g., 900+10 -> 15+10)
-    Note: Increment is always kept in seconds as per standard chess notation
+    """Show a clock given in seconds as minutes, or minutes:seconds if uneven.
+
+    '900+10' -> '15+10', '90+3' -> '1:30+3'. Increments stay in seconds.
+    Leading zeros are dropped.
+    Any other form (such as '1/86400' or '40/9000:300') is returned unchanged.
     """
-    if not time_control_str or time_control_str == 'Unknown':
+    if not time_control_str:
         return 'Unknown'
-    
-    try:
-        # Handle formats like "900+10" or "5+0"
-        if '+' in time_control_str:
-            parts = time_control_str.split('+')
-            initial = int(parts[0])
-            increment = int(parts[1])
-            
-            # Convert initial time from seconds to minutes if >= 60
-            if initial >= 60:
-                initial = initial // 60
-            
-            # Keep increment in seconds (standard chess notation: minutes+seconds)
-            return f"{initial}+{increment}"
-        else:
-            # Handle single number format (just initial time)
-            initial = int(time_control_str)
-            if initial >= 60:
-                initial = initial // 60
-            return str(initial)
-    except (ValueError, IndexError):
+    match = re.fullmatch(r'0*(0|[1-9][0-9]{0,8})(?:\+0*(0|[1-9][0-9]*))?', time_control_str)
+    if not match:
         return time_control_str
+    minutes, seconds = divmod(int(match[1]), 60)
+    base = f'{minutes}:{seconds:02}' if seconds else str(minutes)
+    return f'{base}+{match[2]}' if match[2] else base
+
+def format_lichess_clock(clock):
+    """Format a Lichess clock object, or return 'Unknown' if it is incomplete."""
+    if not isinstance(clock, dict):
+        return 'Unknown'
+    initial, increment = clock.get('initial'), clock.get('increment', 0)
+    # type() rather than isinstance(), because JSON true and false are ints too.
+    if any(type(value) is not int or value < 0 for value in (initial, increment)):
+        return 'Unknown'
+    return format_time_control(f'{initial}+{increment}')
 
 def _chess_game_sort_key(game):
     # Dates and times are real and zero-padded, so as text they sort
@@ -620,7 +617,7 @@ def fetch_lichess_games(username='midnightconquer', max_games=10):
                 'result': get_lichess_result(game_data),
                 'date': started.strftime('%Y.%m.%d') if started else '',
                 'utc_time': started.time().isoformat(timespec='milliseconds') if started else '',
-                'time_control': format_time_control(f"{game_data.get('clock', {}).get('initial', 0)}+{game_data.get('clock', {}).get('increment', 0)}") if game_data.get('clock') else 'Unknown',
+                'time_control': format_lichess_clock(game_data.get('clock')),
                 'opening': game_data.get('opening', {}).get('name', 'Unknown') if game_data.get('opening') else 'Unknown',
                 'url': f'https://lichess.org/{game_id}',
             }

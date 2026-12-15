@@ -42,6 +42,7 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 - Blog posts are parsed markdown cached in-process per file, invalidated by mtime (`_post_cache` in `app.py`); edits to `content/blog/*.md` show up without a restart.
 - `/chess` calls Chess.com and Lichess with per-request timeout `CHESS_API_TIMEOUT` and an overall deadline `CHESS_FETCH_DEADLINE`. A failed or late fetch leaves that platform's last successful games in the process cache. Both platforms wait five minutes after each refresh attempt, including failures. Test outage behavior with the mocked APIs in `tests/test_chess.py`.
 - Recent chess games sort by date and time as text, so `parse_pgn_games()` must only store real, zero-padded values. An impossible or unknown `UTCDate` falls back to `Date` without `UTCTime`; if `Date` is not a real date either, the game is undated (`''`), shows no date, and sorts last.
+- Chess clocks: Chess.com's PGN `TimeControl` and Lichess's `clock` both give seconds. Labels show whole minutes as `15+10` and anything else as `1:30+3`, with the increment always in seconds. Unsupported PGN forms show unchanged, and incomplete Lichess clocks are hidden.
 
 ## CSS / Tailwind build
 
