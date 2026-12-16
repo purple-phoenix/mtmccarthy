@@ -299,6 +299,52 @@ def _seed_two_trips(repo, tmp_path):
         '--summary', 'Original Lisbon.', photos=[lisbon_1, lisbon_2])
 
 
+@pytest.mark.parametrize('replace', [False, True], ids=['new', 'replacement'])
+@pytest.mark.parametrize('names', [
+    ('missing.jpg', 'z.jpg'),
+    ('z.jpg', 'missing.jpg', 'a.jpg'),
+    ('z.jpg', 'a.jpg', 'missing.jpg'),
+    ('z.jpg', 'folder'),
+    ('z.jpg', 'missing.jpg', 'folder'),
+    ('missing.jpg', 'folder'),
+], ids=['first', 'middle', 'last', 'directory', 'multiple', 'all-invalid'])
+def test_add_trip_rejects_incomplete_batch_before_exif(repo, tmp_path, monkeypatch, replace, names):
+    if replace:
+        _seed_two_trips(repo, tmp_path)
+    first = make_photo(tmp_path / 'z.jpg', size=(160, 90))
+    second = make_photo(tmp_path / 'a.jpg', size=(220, 90))
+    (tmp_path / 'folder').mkdir()
+    paths = [str(tmp_path / name) for name in names]
+    args = ['--slug', 'lisbon-2025', '--name', 'Lisbon', '--country', 'Portugal',
+            '--lat', '1', '--lng', '2', '--start', '2025-01-01', '--summary', 'Test.']
+    before = _snapshot_tree(repo)
+
+    def unexpected_work(path):
+        pytest.fail(f'Incomplete batch reached EXIF or write lock: {path}')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(add_trip, 'read_exif', unexpected_work)
+        patch.setattr(add_trip, '_root_write_lock', unexpected_work)
+        with pytest.raises(SystemExit) as error:
+            add_trip.main(['--root', str(repo), *args, *paths])
+
+    message = str(error.value)
+    for name in ('missing.jpg', 'folder'):
+        if name in names:
+            assert str(tmp_path / name) in message
+    assert str(first) not in message and str(second) not in message
+    assert _snapshot_tree(repo) == before
+    _assert_no_temp_leftovers(repo, ['boston-2024', 'lisbon-2025'] if replace else [])
+
+    trips = run(repo, *args, photos=[first, second])
+    photos = trips[-1]['photos']
+    assert len(photos) == 2
+    for photo, width in zip(photos, (160, 220)):
+        with Image.open(repo / 'static' / photo['src']) as out:
+            assert out.width == width
+    _assert_no_temp_leftovers(repo, ['boston-2024', 'lisbon-2025'] if replace else ['lisbon-2025'])
+
+
 def test_add_trip_preserves_gallery_and_manifest_on_later_image_failure(repo, tmp_path, monkeypatch):
     _seed_two_trips(repo, tmp_path)
     lisbon_dir = repo / 'static' / 'images' / 'travel' / 'lisbon-2025'

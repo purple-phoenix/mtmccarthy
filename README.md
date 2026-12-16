@@ -199,7 +199,7 @@ The search meta description uses `search_description` when provided and falls ba
 **One trip at a time** (`pip install -r requirements-dev.txt` first, for Pillow):
 
 1. In [Google Photos](https://photos.google.com), select the photos for the trip, open the ⋮ menu → **Download** (unzip if needed).
-2. Run the ingestion script on that folder:
+2. Run the script with the photo files in the order you want them to appear. Every path must point to a regular file. If a file is missing or you pass a directory, the script lists all invalid paths and stops before reading EXIF or staging photos. The gallery and `content/travel.json` stay unchanged. Correct the paths and rerun the full batch.
 
    ```bash
    python scripts/add_trip.py --slug lisbon-2025 --name "Lisbon" --country "Portugal" \

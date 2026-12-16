@@ -11,6 +11,8 @@ Usage (from the repo root, with the dev requirements installed):
 Getting photos out of Google Photos: open photos.google.com, select the photos
 for the trip (shift-click for a range), click the three-dot menu -> Download.
 Unzip the download if needed and point this script at the files.
+If any path is missing or is not a regular file, the script lists all such
+paths and stops before reading EXIF or changing the gallery or travel.json.
 
 What it does, per photo (in command-line order):
   * applies the EXIF orientation, then resizes to at most 1600px on the long
@@ -359,9 +361,10 @@ def main(argv=None) -> int:
         raise SystemExit('--slug must be lowercase letters, digits and hyphens')
     if (args.lat is None) != (args.lng is None):
         raise SystemExit('pass both --lat and --lng, or neither')
-    photos = [p for p in args.photos if p.is_file()]
-    if not photos:
-        raise SystemExit('no photo files found')
+    photos = args.photos
+    invalid = [str(path) for path in photos if not path.is_file()]
+    if invalid:
+        raise SystemExit('Missing or non-file photo paths:\n  ' + '\n  '.join(invalid))
 
     exif_infos = [read_exif(p) for p in photos]
     lat, lng = args.lat, args.lng
