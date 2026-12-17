@@ -670,6 +670,97 @@ def test_parse_pgn_games_rejects_offsite_game_links():
     assert all('url' not in game for game in site.parse_pgn_games(pgn))
 
 
+# Tag-shaped lines a game's movetext can carry: none may override the header.
+COMMENTED_TAGS = '\n'.join([
+    '[White "Comment White"]',
+    '[Black "Comment Black"]',
+    '[Result "0-1"]',
+    '[Date "2099.01.01"]',
+    '[UTCDate "2099.01.01"]',
+    '[UTCTime "23:59:59"]',
+    '[TimeControl "60"]',
+    '[ECO "Z99"]',
+    '[ECOUrl "https://www.chess.com/openings/Comment-Opening"]',
+    '[Opening "Comment Opening"]',
+    '[Link "https://www.chess.com/game/live/111"]',
+])
+
+
+def header_game(white, moves='1. e4 e5 1-0'):
+    """One synthetic Chess.com game with a full header and the given movetext."""
+    return (f'[Event "Live Chess"]\n[White "{white}"]\n[Black "rival"]\n[Result "1-0"]\n'
+            f'[Date "2024.03.11"]\n[UTCDate "2024.03.12"]\n[UTCTime "08:00:00"]\n'
+            f'[TimeControl "600"]\n[ECO "C50"]\n'
+            f'[ECOUrl "https://www.chess.com/openings/Italian-Game"]\n'
+            f'[Link "https://www.chess.com/game/live/222"]\n\n{moves}')
+
+
+@pytest.mark.parametrize('newline', ['\n', '\r\n'], ids=['lf', 'crlf'])
+@pytest.mark.parametrize('moves', [
+    '1. e4 {Study notes:\n' + COMMENTED_TAGS + '\n} e5 1-0',
+    '{Opening notes\n' + COMMENTED_TAGS + '}\n1. e4 e5 1-0',
+    '1. e4 {A comment with blank lines\n\n\n' + COMMENTED_TAGS + '\n\n\nend of notes} e5 1-0',
+    '1. e4 e5 1-0\n' + COMMENTED_TAGS,
+], ids=['multiline-comment', 'comment-before-moves', 'comment-with-separator', 'after-moves'])
+def test_parse_pgn_games_reads_tags_only_from_the_header(moves, newline):
+    archive = '\n\n\n'.join([header_game('first', moves), header_game('second')])
+
+    games = site.parse_pgn_games(archive.replace('\n', newline))
+
+    assert games == site.parse_pgn_games('\n\n\n'.join([header_game('first'), header_game('second')]))
+    assert [(game['white'], game['black'], game['result'], game['date'], game['utc_time'],
+             game['time_control'], game['eco'], game['opening'], game['url']) for game in games] == [
+        (white, 'rival', '1-0', '2024.03.12', '08:00:00.000', '10', 'C50', 'Italian Game',
+         'https://www.chess.com/game/live/222')
+        for white in ('first', 'second')
+    ]
+
+
+def test_parse_pgn_games_ignores_braces_inside_semicolon_comments():
+    archive = '\n\n\n'.join([header_game('first', '1. e4 ; a { in a line comment\ne5 1-0'),
+                             header_game('second')])
+
+    assert [game['white'] for game in site.parse_pgn_games(archive)] == ['first', 'second']
+
+
+@pytest.mark.parametrize('newline', ['\n', '\r\n'], ids=['lf', 'crlf'])
+def test_parse_pgn_games_keeps_header_only_games_and_separators(newline):
+    archive = (pgn_game('a').split('\n\n')[0] + '\n\n\n\n' + pgn_game('b') + '\n\n\n'
+               + '[White "no-black"]\n\n1. e4 1-0\n\n\n' + pgn_game('c').split('\n\n')[0] + '\n')
+
+    games = site.parse_pgn_games(archive.replace('\n', newline))
+
+    assert [(game['white'], game['result']) for game in games] == [('a', '1-0'), ('b', '1-0'), ('c', '1-0')]
+
+
+def test_chess_page_shows_header_values_not_commented_tags(client, monkeypatch):
+    commented = '\n\n\n'.join([
+        header_game('mtmccarthy14', '1. e4 {Notes:\n' + COMMENTED_TAGS + '\n} e5 1-0'),
+        header_game('second', '1. d4 {\n\n\n' + COMMENTED_TAGS + '\n} d5 1-0'),
+    ])
+
+    def render(archive):
+        def fake_get(url, **kwargs):
+            if url.endswith('/games/archives'):
+                return FakeResponse(json_data={'archives': ['https://api.chess.com/pub/player/x/games/2024/03']})
+            if url.endswith('/2024/03/pgn'):
+                return FakeResponse(text=archive)
+            if url.startswith('https://lichess.org/'):
+                return FakeResponse(text='')
+            raise AssertionError(f'unexpected URL {url}')
+
+        monkeypatch.setattr(site.requests, 'get', fake_get)
+        site._games_cache.update(data=None, timestamp=0)
+        return client.get('/chess').get_data(as_text=True)
+
+    page = render(commented)
+
+    assert page == render('\n\n\n'.join([header_game('mtmccarthy14'), header_game('second')]))
+    assert page.count('Italian Game') == 2 and page.count('text-green-600') >= 1
+    for injected in ('Comment White', 'Comment Black', '2099.01.01', 'Comment Opening', 'live/111'):
+        assert injected not in page
+
+
 def test_get_lichess_result():
     assert site.get_lichess_result({'winner': 'white'}) == '1-0'
     assert site.get_lichess_result({'winner': 'black'}) == '0-1'

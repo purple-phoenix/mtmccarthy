@@ -529,19 +529,56 @@ def _valid_pgn_date(value):
 def _valid_pgn_time(value):
     return _valid_pgn_value(value, r'[0-9]{2}:[0-9]{2}:[0-9]{2}', '%H:%M:%S')
 
+def _pgn_comment_still_open(line, in_comment):
+    """Return whether a {...} comment is still open at the end of a movetext line."""
+    i = 0
+    while i < len(line):
+        if in_comment:
+            end = line.find('}', i)
+            if end < 0:
+                return True
+            in_comment, i = False, end + 1
+        elif line[i] == ';':
+            # A ; comment runs to the end of the line, so a { inside it opens nothing.
+            return False
+        else:
+            in_comment = line[i] == '{'
+            i += 1
+    return in_comment
+
+def _pgn_game_headers(pgn_text):
+    """Return each game's header tags from a PGN archive, in order."""
+    # Tags count only before a game's first move. Movetext, and above all a
+    # {...} comment spanning lines, can hold tag-shaped lines and blank lines;
+    # neither may set a tag or end the game. Games end at three newlines in a
+    # row outside a comment, the separator Chess.com archives use.
+    headers = []
+    tags, in_moves, in_comment, blank_lines = {}, False, False, 0
+    for line in pgn_text.replace('\r\n', '\n').split('\n'):
+        if line == '' and not in_comment:
+            blank_lines += 1
+            if blank_lines == 2:
+                headers.append(tags)
+                tags, in_moves = {}, False
+            continue
+        blank_lines = 0
+        if not in_moves and not in_comment:
+            stripped = line.strip()
+            if not stripped or stripped.startswith('['):
+                match = re.fullmatch(r'\[(\w+) "(.*)"\]', stripped)
+                if match:
+                    tags[match[1]] = match[2]
+                continue
+            in_moves = True
+        in_comment = _pgn_comment_still_open(line, in_comment)
+    headers.append(tags)
+    return headers
+
 def parse_pgn_games(pgn_text):
     """Parse game metadata from a Chess.com PGN archive."""
     games = []
-    game_blocks = pgn_text.replace('\r\n', '\n').split('\n\n\n')
 
-    for block in game_blocks:
-        tags = {}
-        for line in block.splitlines():
-            match = re.fullmatch(r'\[(\w+) "(.*)"\]', line.strip())
-            if match:
-                key, value = match.groups()
-                tags[key] = value
-
+    for tags in _pgn_game_headers(pgn_text):
         if 'White' not in tags or 'Black' not in tags:
             continue
 
