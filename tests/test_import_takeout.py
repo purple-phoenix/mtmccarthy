@@ -1,5 +1,6 @@
 """Clustering, sidecar parsing, offline reverse geocoding, and --apply for import_takeout.py."""
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -205,6 +206,34 @@ def test_apply_still_reimports_the_same_trip_and_replaces_samples(tmp_path):
     assert trips['lisbon-2025']['date_start'] == '2025-05-14'
     assert len(trips['lisbon-2025']['photos']) == 1
     assert 'sample' not in trips['porto-2025']
+
+
+def test_apply_holds_the_write_lock_from_the_check_to_the_last_write(tmp_path, monkeypatch):
+    fcntl = pytest.importorskip('fcntl')
+    export, repo = tmp_path / 'export', _empty_repo(tmp_path)
+    may = _photos(export, 'may', [(200, 30, 30)])
+    seen = []
+
+    def lock_is_held():
+        fd = os.open(str(repo), os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)
+        return False
+
+    real_check, real_main = takeout.check_slug_clashes, add_trip.main
+    monkeypatch.setattr(takeout, 'check_slug_clashes',
+                        lambda *a: (seen.append(('check', lock_is_held())), real_check(*a))[1])
+    monkeypatch.setattr(add_trip, 'main',
+                        lambda argv: (seen.append(('write', lock_is_held())), real_main(argv))[1])
+
+    _apply(repo, export, _proposed('lisbon-2025', '2025-05-10', None, may),
+           _proposed('porto-2025', '2025-10-01', None, may, name='Porto'))
+
+    assert seen == [('check', True), ('write', True), ('write', True)]
 
 
 # ------------------------------------------------------------- sidecars

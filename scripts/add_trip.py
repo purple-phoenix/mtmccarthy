@@ -53,7 +53,9 @@ byte identical and occurs exactly once in both the old and new galleries;
 the script prints how many described photos did not keep theirs (removed,
 changed, or duplicated photos, or a Pillow upgrade that changes the output).
 The trip's own summary, album link and end date are not kept: they are set
-from this run's flags, and an omitted --album-url or --end clears them.
+from this run, so an omitted --album-url clears the link and an omitted --end
+falls back to the latest EXIF capture date (no end date if that is missing or
+the same day as the start).
 Run the test suite (pytest -m "not e2e") to confirm every referenced file exists.
 """
 from __future__ import annotations
@@ -96,6 +98,7 @@ REQUIRED_MANIFEST_FIELDS = (
 
 _PROCESS_LOCKS_GUARD = threading.Lock()
 _PROCESS_LOCKS: dict[Path, threading.Lock] = {}
+_HELD_LOCKS = threading.local()
 
 EXIF_IFD = 0x8769
 GPS_IFD = 0x8825
@@ -257,15 +260,26 @@ def _root_write_lock(root: Path):
     if fcntl is None:
         raise RuntimeError('cross-process locking requires fcntl; refusing write without lock')
     root.mkdir(parents=True, exist_ok=True)
+    root = root.resolve()
+    held = getattr(_HELD_LOCKS, 'roots', None)
+    if held is None:
+        held = _HELD_LOCKS.roots = set()
+    if root in held:
+        # import_takeout --apply holds the lock across a whole batch and calls
+        # main() inside it; flock on a second descriptor would deadlock.
+        yield
+        return
     with _get_thread_lock(root):
         # Locking the root directory descriptor avoids leaving untracked lock files in the repo.
         flags = os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0)
         fd = os.open(str(root), flags)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
+            held.add(root)
             try:
                 yield
             finally:
+                held.discard(root)
                 fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
@@ -324,11 +338,8 @@ def _write_manifest_temp(travel_file: Path, payload: str) -> Path:
 PHOTO_TEXT_FIELDS = ('alt', 'caption')
 
 
-def _file_digest(path: Path) -> str | None:
-    try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError:
-        return None
+def _file_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def carry_photo_text(previous: dict | None, entries: list, stage_dir: Path,
@@ -337,7 +348,9 @@ def carry_photo_text(previous: dict | None, entries: list, stage_dir: Path,
 
     A photo's text moves only when its full-size file occurs exactly once in
     the old gallery and exactly once in the new one, so duplicates never get
-    another photo's text. Samples pass nothing on. Must run before the gallery
+    another photo's text. Samples pass nothing on, and so does a gallery with
+    an old picture that cannot be read, since that picture could be a twin of
+    one that looks unique. Must run before the gallery
     swap, while the old files are still in place. Returns (photos given text,
     old photos whose text was not carried over).
     """
@@ -345,12 +358,18 @@ def carry_photo_text(previous: dict | None, entries: list, stage_dir: Path,
         return 0, 0
     old_by_digest: dict[str, list] = {}
     described = []
+    unreadable = False
     for photo in previous.get('photos', []):
         if any(photo.get(key) for key in PHOTO_TEXT_FIELDS):
             described.append(photo)
-        digest = _file_digest(static_root / photo['src'])
-        if digest is not None:
-            old_by_digest.setdefault(digest, []).append(photo)
+        try:
+            digest = _file_digest(static_root / photo['src'])
+        except OSError:
+            unreadable = True
+            continue
+        old_by_digest.setdefault(digest, []).append(photo)
+    if unreadable:
+        return 0, len(described)
     new_by_digest: dict[str, list] = {}
     for entry in entries:
         digest = _file_digest(stage_dir / Path(entry['src']).name)

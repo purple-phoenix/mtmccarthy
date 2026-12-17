@@ -33,8 +33,9 @@ Step by step:
      is written, --apply stops if a proposed slug belongs to a saved trip whose
      dates do not overlap (a second visit to the same place that year) or is
      proposed twice; rename the slug in the proposal and run --apply again.
-     Replacing a trip replaces its summary, album link and end date with the
-     proposal's, so edit the "TODO" summary first.
+     Replacing a trip sets its summary, album link and end date from the
+     proposal (an empty end date falls back to the photos' EXIF dates), so
+     edit the "TODO" summary first.
 
 Options: --proposal PATH (default content/travel-proposal.json), --root PATH
 (repo root for --apply), --max-km (default 150), --gap-days (default 5).
@@ -278,20 +279,23 @@ def check_slug_clashes(proposal: dict, root: Path) -> None:
 
 def apply_proposal(proposal: dict, root: Path) -> int:
     """Run add_trip for every proposed trip; returns the number ingested."""
-    check_slug_clashes(proposal, root)
-    base = Path(proposal.get('base_folder') or '.')
-    count = 0
-    for trip in proposal.get('trips', []):
-        photos = [str(base / p) if not Path(p).is_absolute() else p for p in trip['photos']]
-        argv = ['--root', str(root), '--slug', trip['slug'], '--name', trip['name'],
-                '--country', trip['country'], '--lat', str(trip['lat']), '--lng', str(trip['lng']),
-                '--start', trip['date_start'], '--summary', trip['summary']]
-        if trip.get('date_end'):
-            argv += ['--end', trip['date_end']]
-        if trip.get('album_url'):
-            argv += ['--album-url', trip['album_url']]
-        add_trip.main(argv + photos)
-        count += 1
+    # One lock for the check and every write, so a concurrent import cannot
+    # save a clashing trip between the check and add_trip.
+    with add_trip._root_write_lock(root):
+        check_slug_clashes(proposal, root)
+        base = Path(proposal.get('base_folder') or '.')
+        count = 0
+        for trip in proposal.get('trips', []):
+            photos = [str(base / p) if not Path(p).is_absolute() else p for p in trip['photos']]
+            argv = ['--root', str(root), '--slug', trip['slug'], '--name', trip['name'],
+                    '--country', trip['country'], '--lat', str(trip['lat']), '--lng', str(trip['lng']),
+                    '--start', trip['date_start'], '--summary', trip['summary']]
+            if trip.get('date_end'):
+                argv += ['--end', trip['date_end']]
+            if trip.get('album_url'):
+                argv += ['--album-url', trip['album_url']]
+            add_trip.main(argv + photos)
+            count += 1
     return count
 
 

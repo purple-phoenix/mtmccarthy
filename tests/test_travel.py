@@ -1041,3 +1041,26 @@ def test_interrupted_reimport_keeps_the_old_gallery_and_its_text(repo, tmp_path,
 
     assert _snapshot_tree(repo) == before
     _assert_no_temp_leftovers(repo, ['lisbon-2025'])
+
+
+def test_reimport_carries_no_text_when_an_old_photo_cannot_be_read(repo, tmp_path, monkeypatch, capsys):
+    photos = _text_photos(tmp_path)
+    twin = make_photo(tmp_path / 'A-again.jpg', size=(160, 120), color=(210, 40, 40))
+    run(repo, *TEXT_TRIP, photos=[photos['A'], twin, photos['B']])
+    _describe(repo, 'lisbon-2025', [TEXT['A'], ('twin alt', 'twin caption'), TEXT['B']])
+    twin_file = repo / 'static' / 'images' / 'travel' / 'lisbon-2025' / '02.webp'
+    real_read = Path.read_bytes
+
+    def unreadable_twin(path):
+        if path == twin_file:
+            raise PermissionError(path)
+        return real_read(path)
+
+    monkeypatch.setattr(Path, 'read_bytes', unreadable_twin)
+    capsys.readouterr()
+
+    trips = run(repo, *TEXT_TRIP, photos=[photos['A'], photos['B']])
+
+    # With the twin unreadable, A only looks unique; it must not take either text.
+    assert _texts(trips) == [BLANK, BLANK]
+    assert '3 described photo(s) were not carried over' in capsys.readouterr().out
