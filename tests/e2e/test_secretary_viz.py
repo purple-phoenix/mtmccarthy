@@ -315,3 +315,145 @@ def test_phase_labels_sit_over_their_bars(offline_page, app_server, width):
         assert misplaced == [], f'{name} at {width}px: bars outside their phase label {misplaced}'
         assert set(labels) == {bar['phase'] for bar in bars}, f'{name} at {width}px'
     assert errors == []
+
+
+# Holds back the batches of a large run until release_batches(), so a test can
+# act while the run is going whatever the machine's speed. The tracked timer
+# still fires, so wait_for_timers() only means "nothing held" after a release.
+HOLD_BATCHES = """() => {
+    const tracked = window.setTimeout;
+    window.__held = [];
+    window.__holding = true;
+    window.setTimeout = (fn, delay, ...args) => tracked(() => {
+        if (window.__holding) {
+            window.__held.push(() => fn(...args));
+        } else {
+            fn(...args);
+        }
+    }, delay);
+}"""
+
+RELEASE_BATCHES = """() => {
+    window.__holding = false;
+    window.__held.splice(0).forEach((fn) => fn());
+}"""
+
+KEYS = ['Enter', 'Space']
+
+
+def focused(page):
+    """Where keyboard focus is: the id of a widget control, or a description."""
+    return page.evaluate("""() => {
+        const active = document.activeElement;
+        const viz = document.getElementById('secretary-problem-viz');
+        if (!active || active === document.body) return 'page body';
+        if (!viz.contains(active)) return 'outside the widget';
+        if (!active.isConnected) return 'a removed element';
+        return active.id || active.className.split(' ')[0];
+    }""")
+
+
+def press_key_on(page, element_id, key):
+    page.focus(f'#{element_id}')
+    page.keyboard.press(key)
+
+
+def start_held_large_run(page, key, button='run-100000'):
+    page.evaluate(HOLD_BATCHES)
+    press_key_on(page, button, key)
+    assert page.evaluate('window.secretaryViz.isRunning()'), 'expected a run in progress'
+
+
+def finish_held_run(page):
+    page.evaluate(RELEASE_BATCHES)
+    wait_for_timers(page)
+
+
+@pytest.mark.parametrize('key', KEYS)
+def test_keyboard_focus_stays_on_each_button_after_it_redraws(offline_page, app_server, key):
+    page, errors = open_simulation(offline_page, app_server)
+
+    for button, expected in [('run-single', 1), ('run-100', 101),
+                             ('run-1000', 1101), ('reset', 0)]:
+        press_key_on(page, button, key)
+        wait_for_timers(page)
+        assert results_recorded(page) == expected, button
+        assert focused(page) == button, f'focus after {key} on {button}'
+    assert errors == []
+
+
+@pytest.mark.parametrize('key', KEYS)
+def test_large_run_keeps_focus_on_reset_then_returns_it(offline_page, app_server, key):
+    page, errors = open_simulation(offline_page, app_server)
+
+    start_held_large_run(page, key, 'run-10000')
+    assert focused(page) == 'reset'
+    assert page.evaluate("document.getElementById('run-10000').disabled")
+
+    finish_held_run(page)
+    assert results_recorded(page) == 10_000
+    assert count_shown(page) == '10,000'
+    assert focused(page) == 'run-10000'
+    assert errors == []
+
+
+@pytest.mark.parametrize('key', KEYS)
+def test_reset_during_a_large_run_keeps_focus_on_reset(offline_page, app_server, key):
+    page, errors = open_simulation(offline_page, app_server)
+
+    start_held_large_run(page, key)
+    page.keyboard.press(key)
+    assert results_recorded(page) == 0
+    assert focused(page) == 'reset'
+
+    finish_held_run(page)
+    assert results_recorded(page) == 0
+    assert count_shown(page) == '0'
+    assert focused(page) == 'reset'
+    assert errors == []
+
+
+def test_held_enter_does_not_cancel_the_run_it_started(offline_page, app_server):
+    page, errors = open_simulation(offline_page, app_server)
+    page.evaluate(HOLD_BATCHES)
+    page.focus('#run-100000')
+
+    page.keyboard.down('Enter')
+    assert focused(page) == 'reset'
+    # A second keydown without a keyup is a key repeat
+    page.keyboard.down('Enter')
+    page.keyboard.up('Enter')
+    assert page.evaluate('window.secretaryViz.isRunning()')
+
+    finish_held_run(page)
+    assert results_recorded(page) == 100_000
+    assert focused(page) == 'run-100000'
+    assert errors == []
+
+
+def test_focus_is_not_pulled_back_after_tabbing_out(offline_page, app_server):
+    page, errors = open_simulation(offline_page, app_server)
+
+    start_held_large_run(page, 'Enter')
+    # The run buttons are off, so Shift+Tab from Reset leaves the widget
+    page.keyboard.press('Shift+Tab')
+    left_to = page.evaluate('document.activeElement.outerHTML')
+    assert focused(page) == 'outside the widget'
+
+    finish_held_run(page)
+    assert results_recorded(page) == 100_000
+    assert focused(page) == 'outside the widget'
+    assert page.evaluate('document.activeElement.outerHTML') == left_to
+    assert errors == []
+
+
+def test_focus_moved_to_the_strip_during_a_run_stays_there(offline_page, app_server):
+    page, errors = open_simulation(offline_page, app_server)
+
+    start_held_large_run(page, 'Enter')
+    page.keyboard.press('Tab')
+    assert focused(page) == 'candidates-grid'
+
+    finish_held_run(page)
+    assert focused(page) == 'candidates-grid'
+    assert errors == []
