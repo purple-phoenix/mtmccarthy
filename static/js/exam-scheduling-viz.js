@@ -6,9 +6,9 @@
 
   // ── Color palette (matches other viz) ───────────────────────────────────────
   const COLORS = {
-    source:      { fill: '#dcfce7', stroke: '#16a34a', text: '#16a34a' },
-    sink:        { fill: '#fce7f3', stroke: '#db2777', text: '#db2777' },
-    exam:        { fill: '#e0e7ff', stroke: '#6366f1', text: '#6366f1' },
+    source:      { fill: '#dcfce7', stroke: '#16a34a', text: '#15803d' },
+    sink:        { fill: '#fce7f3', stroke: '#db2777', text: '#be185d' },
+    exam:        { fill: '#e0e7ff', stroke: '#6366f1', text: '#4f46e5' },
     room:        { fill: '#fef3c7', stroke: '#d97706', text: '#b45309' },
     proctor:     { fill: '#dbeafe', stroke: '#2563eb', text: '#1d4ed8' },
     highlight:   { fill: '#fff7ed', stroke: '#f97316', text: '#c2410c' },
@@ -161,8 +161,9 @@
 
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${vbW} ${vbH}`);
-    svg.setAttribute('width', '100%');
-    svg.style.cssText = 'display:block;max-width:700px;margin:0 auto;';
+    svg.setAttribute('width', String(vbW));
+    svg.setAttribute('height', String(vbH));
+    svg.style.cssText = `display:block;width:${vbW}px;min-width:${vbW}px;max-width:${vbW}px;height:auto;margin:0 auto;`;
 
     const defs = document.createElementNS(SVG_NS, 'defs');
     mkMarker(defs, 'arr-gray', COLORS.edgeDefault);
@@ -170,6 +171,18 @@
     mkMarker(defs, 'arr-orange', COLORS.edgePath);
     mkMarker(defs, 'arr-green', COLORS.edgeDone);
     svg.appendChild(defs);
+
+    // Paint order: edges beneath edge labels, edge labels beneath nodes.
+    // Keep each backing shape immediately before its <text> for label contrast queries.
+    const edgeLayer = document.createElementNS(SVG_NS, 'g');
+    edgeLayer.setAttribute('data-layer', 'edges');
+    const labelLayer = document.createElementNS(SVG_NS, 'g');
+    labelLayer.setAttribute('data-layer', 'edge-labels');
+    const nodeLayer = document.createElementNS(SVG_NS, 'g');
+    nodeLayer.setAttribute('data-layer', 'nodes');
+    svg.appendChild(edgeLayer);
+    svg.appendChild(labelLayer);
+    svg.appendChild(nodeLayer);
 
     // Draw edges (only forward edges from edgeDefs)
     for (const [u, v, cap] of net.edgeDefs) {
@@ -191,9 +204,9 @@
       line.setAttribute('stroke', color); line.setAttribute('stroke-width', sw);
       line.setAttribute('marker-end', `url(#${marker})`);
       line.setAttribute('stroke-opacity', f === 0 && !highlighted ? '0.35' : '1');
-      svg.appendChild(line);
+      edgeLayer.appendChild(line);
 
-      // Edge label (flow/cap) — skip for zero-flow non-highlighted edges with cap=1 to reduce clutter
+      // Edge label (flow/cap): skip zero-flow non-highlighted cap=1 edges to reduce clutter
       if (cap === 1 && f === 0 && !highlighted) continue;
       const mx = (n1.x + n2.x) / 2, my = (n1.y + n2.y) / 2;
       const dx = n2.x - n1.x, dy = n2.y - n1.y;
@@ -208,15 +221,15 @@
       bg.setAttribute('fill', highlighted ? '#fff7ed' : '#fff');
       bg.setAttribute('stroke', highlighted ? '#f97316' : '#e5e7eb');
       bg.setAttribute('stroke-width', highlighted ? 1 : 0.5);
-      svg.appendChild(bg);
+      labelLayer.appendChild(bg);
 
       const lbl = document.createElementNS(SVG_NS, 'text');
       lbl.setAttribute('x', mx + ox); lbl.setAttribute('y', my + oy + 1);
       lbl.setAttribute('text-anchor', 'middle'); lbl.setAttribute('dominant-baseline', 'middle');
       lbl.setAttribute('font-size', '9'); lbl.setAttribute('font-family', 'monospace');
-      lbl.setAttribute('fill', highlighted ? '#ea580c' : f > 0 ? '#1d4ed8' : '#6b7280');
+      lbl.setAttribute('fill', highlighted ? COLORS.highlight.text : f > 0 ? '#1d4ed8' : '#6b7280');
       lbl.textContent = lblText;
-      svg.appendChild(lbl);
+      labelLayer.appendChild(lbl);
     }
 
     // Draw nodes
@@ -230,7 +243,7 @@
       c.setAttribute('cx', p.x); c.setAttribute('cy', p.y); c.setAttribute('r', R);
       c.setAttribute('fill', col.fill); c.setAttribute('stroke', col.stroke);
       c.setAttribute('stroke-width', inPath ? 2.5 : 1.5);
-      svg.appendChild(c);
+      nodeLayer.appendChild(c);
 
       const t = document.createElementNS(SVG_NS, 'text');
       t.setAttribute('x', p.x); t.setAttribute('y', p.y);
@@ -239,10 +252,35 @@
       t.setAttribute('font-weight', 'bold'); t.setAttribute('font-family', 'sans-serif');
       t.setAttribute('fill', inPath ? COLORS.highlight.text : col.text);
       t.textContent = id;
-      svg.appendChild(t);
+      nodeLayer.appendChild(t);
     }
 
     return svg;
+  }
+
+  function wrapScrollableGraph(svg, ariaLabel) {
+    const wrap = document.createElement('div');
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', ariaLabel);
+    wrap.style.cssText = 'overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%;scroll-margin-top:5rem;';
+    wrap.appendChild(svg);
+    return wrap;
+  }
+
+  // Only make the scroll wrapper a keyboard stop while it actually overflows horizontally.
+  function observeScrollRegionFocus(wrap) {
+    const syncFocus = () => {
+      if (wrap.scrollWidth > wrap.clientWidth) {
+        wrap.tabIndex = 0;
+      } else {
+        wrap.removeAttribute('tabindex');
+      }
+    };
+    syncFocus();
+    if (typeof ResizeObserver === 'undefined') return null;
+    const observer = new ResizeObserver(syncFocus);
+    observer.observe(wrap);
+    return observer;
   }
 
   // ── Extract assignments ─────────────────────────────────────────────────────
@@ -279,6 +317,7 @@
 
     const net = buildNetwork(4, 4, 2);
     let residual, original, totalFlow, pendingPath, isDone, stepPhase;
+    let scrollObserver = null;
 
     function reset() {
       residual = cloneGraph(net.graph);
@@ -290,18 +329,31 @@
     }
     reset();
 
-    function render() {
+    // Restore focus to the equivalent button across innerHTML redraws, falling
+    // back to Reset when Step or Run All disables itself on completion.
+    function render(preserveScroll = false, focusControl = null) {
+      const prevScroll = preserveScroll
+        ? (container.querySelector('[role="region"]')?.scrollLeft || 0)
+        : 0;
+      if (scrollObserver) {
+        scrollObserver.disconnect();
+        scrollObserver = null;
+      }
       container.innerHTML = '';
       const panel = document.createElement('div');
       panel.style.cssText = 'background:#f8f7ff;border-radius:12px;padding:20px;font-family:sans-serif;';
 
-      // SVG
-      panel.appendChild(renderGraph(net, residual, original, pendingPath, isDone));
+      // SVG inside a locally scrollable wrapper so mobile readers keep desktop label sizes
+      const graphWrap = wrapScrollableGraph(
+        renderGraph(net, residual, original, pendingPath, isDone),
+        'Step-through exam scheduling flow network'
+      );
+      panel.appendChild(graphWrap);
 
       // Counter + progress bar
       const counter = document.createElement('div');
       counter.style.cssText = 'text-align:center;margin:12px 0 8px;font-size:15px;font-weight:600;color:#374151;';
-      counter.innerHTML = `Flow: <span style="color:#6366f1;font-size:18px;">${totalFlow}</span> / Target: <span style="color:#10b981;">${net.target}</span>`;
+      counter.innerHTML = `Flow: <span style="color:#5c5ff0;font-size:18px;">${totalFlow}</span> / Target: <span style="color:#0b825a;">${net.target}</span>`;
       panel.appendChild(counter);
 
       const pbar = document.createElement('div');
@@ -353,12 +405,13 @@
         return b;
       }
 
-      const stepBtn = mkBtn('▶ Step', '#6366f1', '#4f46e5', isDone);
-      const runBtn = mkBtn('⚡ Run All', '#3b82f6', '#2563eb', isDone);
+      const stepBtn = mkBtn('▶ Step', '#6164f1', '#4f46e5', isDone);
+      const runBtn = mkBtn('⚡ Run All', '#1c6ef5', '#2563eb', isDone);
       const resetBtn = mkBtn('↺ Reset', '#6b7280', '#4b5563', false);
 
       stepBtn.onclick = () => {
         if (isDone) return;
+        const nextFocus = document.activeElement === stepBtn ? 'step' : null;
         if (stepPhase === 'find') {
           const result = bfsPath(residual, net.allNodes, net.S, net.T);
           if (!result) { isDone = true; } else { pendingPath = result; stepPhase = 'push'; }
@@ -373,11 +426,12 @@
             if (!check) isDone = true;
           }
         }
-        render();
+        render(true, nextFocus);
       };
 
       runBtn.onclick = () => {
         if (isDone) return;
+        const nextFocus = document.activeElement === runBtn ? 'run' : null;
         if (pendingPath && stepPhase === 'push') {
           pushFlow(residual, pendingPath.path, pendingPath.bottleneck);
           totalFlow += pendingPath.bottleneck;
@@ -389,10 +443,14 @@
           totalFlow += p.bottleneck;
         }
         isDone = true;
-        render();
+        render(true, nextFocus);
       };
 
-      resetBtn.onclick = () => { reset(); render(); };
+      resetBtn.onclick = () => {
+        const nextFocus = document.activeElement === resetBtn ? 'reset' : null;
+        reset();
+        render(false, nextFocus);
+      };
 
       btnRow.appendChild(stepBtn);
       btnRow.appendChild(runBtn);
@@ -418,6 +476,15 @@
       panel.appendChild(legend);
 
       container.appendChild(panel);
+      if (prevScroll > 0) graphWrap.scrollLeft = prevScroll;
+      scrollObserver = observeScrollRegionFocus(graphWrap);
+
+      if (focusControl) {
+        const controls = { step: stepBtn, run: runBtn, reset: resetBtn };
+        const target = controls[focusControl];
+        const nextBtn = target && !target.disabled ? target : resetBtn;
+        nextBtn.focus({ preventScroll: true });
+      }
     }
 
     render();
@@ -432,6 +499,7 @@
 
     let nExams = 4, nRooms = 4, nProctors = 2;
     let result = null;
+    let scrollObserver = null;
 
     function solve() {
       const net = buildNetwork(nExams, nRooms, nProctors);
@@ -446,10 +514,15 @@
       result = { net, residual, original, totalFlow, feasible: totalFlow === net.target };
     }
 
-    function render() {
+    function render(focusSolve = false) {
+      if (scrollObserver) {
+        scrollObserver.disconnect();
+        scrollObserver = null;
+      }
       container.innerHTML = '';
       const panel = document.createElement('div');
       panel.style.cssText = 'background:#f8f7ff;border-radius:12px;padding:20px;font-family:sans-serif;';
+      let graphWrap = null;
 
       // Controls
       const controls = document.createElement('div');
@@ -458,13 +531,15 @@
       function mkSlider(label, min, max, value, onChange) {
         const wrap = document.createElement('div');
         wrap.style.cssText = 'text-align:center;';
-        const lbl = document.createElement('div');
-        lbl.style.cssText = 'font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;';
+        const lbl = document.createElement('label');
+        lbl.htmlFor = `exam-scheduling-${label.toLowerCase()}`;
+        lbl.style.cssText = 'display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;';
         lbl.textContent = label;
         const valSpan = document.createElement('span');
         valSpan.style.cssText = 'display:inline-block;min-width:24px;font-size:20px;font-weight:bold;color:#6366f1;';
         valSpan.textContent = value;
         const input = document.createElement('input');
+        input.id = lbl.htmlFor;
         input.type = 'range'; input.min = min; input.max = max; input.value = value;
         input.style.cssText = 'width:120px;display:block;margin:4px auto;accent-color:#6366f1;';
         input.oninput = () => { valSpan.textContent = input.value; onChange(parseInt(input.value)); };
@@ -480,10 +555,14 @@
 
       const solveBtn = document.createElement('button');
       solveBtn.textContent = '🔍 Build & Solve';
-      solveBtn.style.cssText = 'padding:10px 24px;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;background:#6366f1;color:#fff;transition:background 0.2s;align-self:flex-end;';
+      solveBtn.style.cssText = 'padding:10px 24px;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;background:#6164f1;color:#fff;transition:background 0.2s;align-self:flex-end;';
       solveBtn.onmouseenter = () => { solveBtn.style.background = '#4f46e5'; };
-      solveBtn.onmouseleave = () => { solveBtn.style.background = '#6366f1'; };
-      solveBtn.onclick = () => { solve(); render(); };
+      solveBtn.onmouseleave = () => { solveBtn.style.background = '#6164f1'; };
+      solveBtn.onclick = () => {
+        const restoreFocus = document.activeElement === solveBtn;
+        solve();
+        render(restoreFocus);
+      };
       controls.appendChild(solveBtn);
 
       panel.appendChild(controls);
@@ -502,7 +581,11 @@
 
       // Result
       if (result) {
-        panel.appendChild(renderGraph(result.net, result.residual, result.original, null, true));
+        graphWrap = wrapScrollableGraph(
+          renderGraph(result.net, result.residual, result.original, null, true),
+          'Custom exam scheduling flow network'
+        );
+        panel.appendChild(graphWrap);
 
         // Result message
         const msg = document.createElement('div');
@@ -541,12 +624,14 @@
         panel.appendChild(msg);
       } else {
         const hint = document.createElement('div');
-        hint.style.cssText = 'text-align:center;color:#9ca3af;font-size:14px;padding:40px 0;';
+        hint.style.cssText = 'text-align:center;color:#697282;font-size:14px;padding:40px 0;';
         hint.textContent = 'Adjust the sliders and click Build & Solve to see the flow network.';
         panel.appendChild(hint);
       }
 
       container.appendChild(panel);
+      if (graphWrap) scrollObserver = observeScrollRegionFocus(graphWrap);
+      if (focusSolve) solveBtn.focus({ preventScroll: true });
     }
 
     render();

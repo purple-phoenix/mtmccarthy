@@ -40,7 +40,9 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 ## Sharp edges
 
 - Blog posts are parsed markdown cached in-process per file, invalidated by mtime (`_post_cache` in `app.py`); edits to `content/blog/*.md` show up without a restart.
-- `/chess` calls Chess.com and Lichess with per-request timeout `CHESS_API_TIMEOUT` and an overall deadline `CHESS_FETCH_DEADLINE`; results (including empty on failure) are cached for 5 minutes. To test the failure path, run with `https_proxy=http://127.0.0.1:9`.
+- `/chess` calls Chess.com and Lichess with per-request timeout `CHESS_API_TIMEOUT` and an overall deadline `CHESS_FETCH_DEADLINE`. A failed or late fetch leaves that platform's last successful games in the process cache. Both platforms wait five minutes after each refresh attempt, including failures. Test outage behavior with the mocked APIs in `tests/test_chess.py`.
+- Recent chess games sort by date and time as text, so `parse_pgn_games()` must only store real, zero-padded values. An impossible or unknown `UTCDate` falls back to `Date` without `UTCTime`; if `Date` is not a real date either, the game is undated (`''`), shows no date, and sorts last.
+- Chess clocks: Chess.com's PGN `TimeControl` and Lichess's `clock` both give seconds. Labels show whole minutes as `15+10` and anything else as `1:30+3`, with the increment always in seconds. Unsupported PGN forms show unchanged, and incomplete Lichess clocks are hidden.
 
 ## CSS / Tailwind build
 
@@ -51,13 +53,14 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 
 ## SEO / discoverability
 
-- All unknown routes and explicit 404s use `templates/404.html` via the handler in `app.py`; preserve status 404 and its noindex tag.
+- All unknown routes and explicit 404s use `templates/404.html` via the handler in `app.py`; preserve status 404 and its noindex tag. The one exception: GET and HEAD for a page in `public_pages()` plus one trailing slash get a 301 to the page, keeping the query.
 
 - The canonical production origin is `SITE_URL` in `app.py` (env-overridable, default `https://mattmccarthy.dev`). All absolute URLs (canonicals, OG tags, sitemap, feed) derive from it.
 - Default meta descriptions live in `PAGE_META_DESCRIPTIONS` in `app.py`, keyed by Flask endpoint. Add an entry for each new fixed page route. Blog posts and projects can set `search_description` to complete sentences copied from their `excerpt` or `description`, respectively. Without an override, search uses the excerpt or project description. Supply an override when a new post or project's summary exceeds 160 characters.
 - `tests/test_sitemap_search_descriptions.py` checks every sitemap route for sentence-ending punctuation and a search description of 160 characters or fewer. Recorded ceilings allow some existing descriptions to exceed 160 characters and accept shorter descriptions without test changes.
 - `base.html` renders the search tag through the `search_description` block and builds OG/Twitter tags from `title`, `meta_description`, `canonical_url`, and `og_image` via `self.blockname()`. Set per-page values by overriding these blocks in child templates so the tags stay in the shared layout. Social-share tags use the full excerpt or project description, and RSS uses the full post excerpt. `blog_post.html` also emits BlogPosting JSON-LD.
-- `/sitemap.xml`, `/robots.txt`, and `/feed.xml` (RSS 2.0) are generated dynamically: sitemap page list comes from `app.url_map` (zero-argument GET rules, minus `SITEMAP_EXCLUDED_ENDPOINTS`) plus project, post, blog-category, and blog-series slugs, so new fixed routes appear automatically. XML is rendered from `templates/sitemap.xml` / `templates/feed.xml` (Flask autoescapes `.xml` templates).
+- `/sitemap.xml`, `/robots.txt`, and `/feed.xml` (RSS 2.0) are generated dynamically: the sitemap's page list is `public_pages()` in `app.py`, built from `app.url_map` (zero-argument GET rules, minus `SITEMAP_EXCLUDED_ENDPOINTS`) plus project, post, blog-category, and blog-series slugs, so new fixed routes appear automatically. XML is rendered from `templates/sitemap.xml` / `templates/feed.xml` (Flask autoescapes `.xml` templates).
+- `/feed.xml` (`feed_xml()` in `app.py`, pinned in `tests/test_feeds.py`) sets channel `<lastBuildDate>` to the newest published post's `date` at `00:00:00 +0000` and falls back to the current UTC time when no valid posts are loaded. Editing an existing post's excerpt, title, category, or body (or publishing a post with an earlier or tied `date`) does not move `<lastBuildDate>` or item `<pubDate>` values, even when the emitted XML changes.
 - Blog category pages live at `/blog/category/<slug>`; categories are derived from post front-matter (`get_blog_categories` in `app.py`, slugs via the `category_slug` template filter) — there is no hand-maintained category list, and unknown slugs 404. Their meta description is built in `templates/blog_category.html`, and they appear in the sitemap with `lastmod` = newest post in the category. The post card and category pill bar are shared partials (`templates/_blog_post_card.html`, `templates/_blog_category_nav.html`) used by both `blog.html` and `blog_category.html` — edit the partials, not per-page copies.
 
 ## Maintaining this file

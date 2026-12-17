@@ -15,7 +15,7 @@ A modern, professional personal website built with Flask featuring a blog, proje
 
 ## Tech Stack
 
-- **Backend**: Python 3.8+, Flask
+- **Backend**: Python 3.10+, Flask
 - **Frontend**: HTML5, Tailwind CSS, JavaScript
 - **Content**: Markdown for blog posts, JSON for projects
 - **Icons**: Font Awesome
@@ -80,9 +80,12 @@ pushes to `main`.
 
 The axe audit checks initial page states at mobile and desktop widths and fails
 on serious or critical findings. The offline run covers the chess empty state
-and blocks third-party resources. The test lists existing visualization findings
-by page, rule, and element. Hover and focus colors and post-interaction
-visualization states are outside this audit.
+and blocks third-party resources. The audit includes the interactive demos
+without exceptions. Browser tests also cover the skip link on both page layouts,
+keyboard use of the desktop Interests menu, keyboard focus preservation across
+redraws in the exam-scheduling stepper (including moving focus to Reset when
+Step or Run All disables itself on completion), and text contrast in the
+revealed min-cut result.
 
 ## Project Structure
 
@@ -90,7 +93,7 @@ visualization states are outside this audit.
 .
 ├── app.py                 # Main Flask application
 ├── requirements.txt       # Python dependencies
-├── requirements-dev.txt   # Test dependencies (pytest, Playwright)
+├── requirements-dev.txt   # Test dependencies (pytest, Playwright, Pillow, pypdfium2)
 ├── pytest.ini             # Pytest configuration (e2e marker)
 ├── README.md             # This file
 ├── DEPLOYMENT.md          # Deployment and preview runbook
@@ -147,9 +150,15 @@ The `category` gives the post a filterable category page at `/blog/category/<slu
 
 The search meta description uses `search_description` when provided and falls back to `excerpt`. If a new post's excerpt exceeds 160 characters, provide an override of 160 characters or fewer using complete sentences from the excerpt. If no complete sentence fits, edit the excerpt to include a shorter summary sentence. Social-share (Open Graph and Twitter) descriptions and the RSS summary use the full excerpt.
 
+The RSS feed (`/feed.xml`) sets channel `<lastBuildDate>` to the newest published post's `date` at `00:00:00 +0000`, falling back to the current UTC time when no valid posts are published. Editing an existing post's excerpt, title, category, or body without changing the newest `date` leaves `<lastBuildDate>` and item `<pubDate>` values unchanged even when the feed XML changes.
+
 The sitemap description test checks every sitemap route for sentence-ending punctuation and a description of 160 characters or fewer. A few existing routes have recorded ceilings above 160 characters and can use any shorter description.
 
 An optional `image_url` supplies a hero image and must point to a real file under `static/images/`. A non-SVG hero image also becomes the post's social-share image.
+
+Before committing a photo, apply its EXIF orientation, resize it to at most 1,600 pixels on the long edge, and save a fresh copy with the capture metadata stripped. With Pillow from `requirements-dev.txt`, use `ImageOps.exif_transpose(image)`, call `thumbnail((1600, 1600), Image.Resampling.LANCZOS)`, clear `image.info` on the resulting image, and save without passing any metadata to the encoder. For travel photos, the importer below does this for you.
+
+Run `python -m pytest tests/test_image_assets.py` before committing. The test checks for capture metadata and caps each image at 500,000 bytes, with named ceilings for existing larger files. For photos of screens, check that the important text stays legible after resizing.
 
 ### Adding Projects
 
@@ -190,7 +199,7 @@ The search meta description uses `search_description` when provided and falls ba
 **One trip at a time** (`pip install -r requirements-dev.txt` first, for Pillow):
 
 1. In [Google Photos](https://photos.google.com), select the photos for the trip, open the ⋮ menu → **Download** (unzip if needed).
-2. Run the ingestion script on that folder:
+2. Run the script with the photo files in the order you want them to appear. Every path must point to a regular file. If a file is missing or you pass a directory, the script lists all invalid paths and stops before reading EXIF or staging photos. The gallery and `content/travel.json` stay unchanged. Correct the paths and rerun the full batch.
 
    ```bash
    python scripts/add_trip.py --slug lisbon-2025 --name "Lisbon" --country "Portugal" \
@@ -199,7 +208,9 @@ The search meta description uses `search_description` when provided and falls ba
        --album-url "https://photos.app.goo.gl/..." ~/Downloads/lisbon/*.jpg
    ```
 
-   It resizes each photo to a 1600px WebP plus a 400px thumbnail, **strips all EXIF/GPS/camera metadata**, writes them to `static/images/travel/lisbon-2025/`, and appends (or replaces, by slug) the entry in `content/travel.json`. `--lat/--lng` default to the first photo's EXIF GPS and `--start/--end` to the EXIF capture dates. `--album-url` is optional and shows as "See the full album". Re-running with the same slug replaces that trip's photos — this is how you replace the shipped `"sample": true` placeholder trips (Boston, Lisbon).
+   It resizes each photo to a 1600px WebP plus a 400px thumbnail, **strips all EXIF/GPS/camera metadata**, writes them to `static/images/travel/lisbon-2025/`, and appends (or replaces, by slug) the entry in `content/travel.json`. `--lat/--lng` default to the first photo's EXIF GPS and `--start/--end` to the EXIF capture dates. `--album-url` is optional and shows as "See the full album". Re-running with the same slug replaces that trip's photos, which is how you replace the shipped `"sample": true` placeholder trips (Boston, Lisbon).
+
+   Replacements validate `content/travel.json` first, stage new WebP files in a sibling temporary directory, swap the gallery directory in place, and commit by atomically replacing `content/travel.json` while holding an exclusive advisory lock on the target `--root` (serializing concurrent `add_trip.py` runs across threads and processes). Handled errors before the atomic manifest replacement restore the prior gallery and manifest first and remove temporary staging and manifest files on a best-effort basis; if post-commit backup cleanup fails, the newly committed gallery and manifest are kept and the hidden `.<slug>.backup-*` directory can be removed manually. Crash recovery limit: because POSIX cannot combine a directory rename and a separate file replacement into one kernel transaction, an abrupt kill (`SIGKILL`) or power loss between the gallery swap and the manifest replacement cannot run rollback; restore `static/images/travel/.<slug>.backup-*` or re-run `add_trip.py` to recover. The advisory lock only coordinates `add_trip.py` invocations, not manual edits to `content/travel.json`.
 3. Optionally edit `alt`/`caption` text per photo in `content/travel.json`, then run `pytest -m "not e2e"` — the static-reference test fails if any referenced photo is missing — and commit the JSON and the new images.
 
 **Many trips at once from a Google Takeout export** (grouping is automatic):

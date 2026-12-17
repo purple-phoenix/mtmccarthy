@@ -1,4 +1,4 @@
-from flask import Flask, render_template, abort, request, Response, url_for
+from flask import Flask, render_template, abort, redirect, request, Response, url_for
 import os
 import markdown
 from datetime import datetime, timezone
@@ -9,11 +9,13 @@ import re
 import requests
 import secrets
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from threading import Lock
 from urllib.parse import unquote
 
-# Cache for chess games (5 minute TTL)
+# Last successful games by platform and the time of the latest refresh attempt.
 _games_cache = {'data': None, 'timestamp': 0}
+_games_cache_lock = Lock()
 CACHE_TTL = 300  # 5 minutes
 CHESS_API_TIMEOUT = 3  # seconds per external request
 CHESS_FETCH_DEADLINE = 8  # max seconds a page load waits for game data overall
@@ -37,6 +39,13 @@ app.config['SECRET_KEY'] = _secret_key
 
 @app.errorhandler(404)
 def page_not_found(error):
+    if request.method in ('GET', 'HEAD') and request.path.endswith('/'):
+        # Redirect only to an address the site itself lists, never to one
+        # built from the request, so `//other.example/` cannot leave the site.
+        path = request.path[:-1]
+        if any(page['path'] == path for page in public_pages()):
+            query = request.query_string.decode(errors='replace')
+            return redirect(f'{path}?{query}' if query else path, code=301)
     return render_template('404.html'), 404
 
 
@@ -52,7 +61,7 @@ TRAVEL_FILE = 'content/travel.json'
 BLOG_SERIES = {
     'astroai-building-for-trust': {
         'title': 'Building AstroAI for Trust and User Value',
-        'eyebrow': 'A five-part product-building series',
+        'eyebrow': 'A {count_word}-part product-building series',
         'description': ('How I approached trust, delivery evidence, human-reviewed content, '
                         'product valuation, and beta-first growth while building AstroAI.'),
         'post_slugs': [
@@ -63,6 +72,19 @@ BLOG_SERIES = {
             'from-feature-output-to-user-value',
         ],
     },
+}
+
+_SERIES_COUNT_WORDS = {
+    1: 'one',
+    2: 'two',
+    3: 'three',
+    4: 'four',
+    5: 'five',
+    6: 'six',
+    7: 'seven',
+    8: 'eight',
+    9: 'nine',
+    10: 'ten',
 }
 
 # Parsed blog posts keyed by file path, invalidated per-file by mtime so
@@ -247,17 +269,25 @@ def get_blog_categories(posts=None):
     return dict(sorted(categories.items(), key=lambda item: item[1]['name'].lower()))
 
 def get_blog_series(slug, posts=None):
-    """Return series metadata with its available posts in editorial order."""
+    """Return series metadata with available posts in editorial order, or None if empty."""
     config = BLOG_SERIES.get(slug)
     if not config:
         return None
     if posts is None:
         posts = load_blog_posts()
     posts_by_slug = {post['slug']: post for post in posts}
+    available_posts = [posts_by_slug[post_slug] for post_slug in config['post_slugs']
+                       if post_slug in posts_by_slug]
+    if not available_posts:
+        return None
+    count_word = _SERIES_COUNT_WORDS.get(len(available_posts), str(len(available_posts)))
     series = dict(config)
     series['slug'] = slug
-    series['posts'] = [posts_by_slug[post_slug] for post_slug in config['post_slugs']
-                       if post_slug in posts_by_slug]
+    series['posts'] = available_posts
+    series['count_word'] = count_word
+    eyebrow = config.get('eyebrow', '')
+    if '{count_word}' in eyebrow:
+        series['eyebrow'] = eyebrow.replace('{count_word}', count_word)
     return series
 
 # Strengths a case study can demonstrate, keyed as used in projects.json.
@@ -405,71 +435,99 @@ def format_trip_dates(trip):
     return f"{start.strftime('%b %-d')} – {end.strftime('%-d, %Y')}"
 
 def format_time_control(time_control_str):
-    """Convert time control to minutes format (e.g., 900+10 -> 15+10)
-    Note: Increment is always kept in seconds as per standard chess notation
+    """Show a clock given in seconds as minutes, or minutes:seconds if uneven.
+
+    '900+10' -> '15+10', '90+3' -> '1:30+3'. Increments stay in seconds.
+    Leading zeros are dropped.
+    Any other form (such as '1/86400' or '40/9000:300') is returned unchanged.
     """
-    if not time_control_str or time_control_str == 'Unknown':
+    if not time_control_str:
         return 'Unknown'
-    
-    try:
-        # Handle formats like "900+10" or "5+0"
-        if '+' in time_control_str:
-            parts = time_control_str.split('+')
-            initial = int(parts[0])
-            increment = int(parts[1])
-            
-            # Convert initial time from seconds to minutes if >= 60
-            if initial >= 60:
-                initial = initial // 60
-            
-            # Keep increment in seconds (standard chess notation: minutes+seconds)
-            return f"{initial}+{increment}"
-        else:
-            # Handle single number format (just initial time)
-            initial = int(time_control_str)
-            if initial >= 60:
-                initial = initial // 60
-            return str(initial)
-    except (ValueError, IndexError):
+    match = re.fullmatch(r'0*(0|[1-9][0-9]{0,8})(?:\+0*(0|[1-9][0-9]*))?', time_control_str)
+    if not match:
         return time_control_str
+    minutes, seconds = divmod(int(match[1]), 60)
+    base = f'{minutes}:{seconds:02}' if seconds else str(minutes)
+    return f'{base}+{match[2]}' if match[2] else base
+
+def format_lichess_clock(clock):
+    """Format a Lichess clock object, or return 'Unknown' if it is incomplete."""
+    if not isinstance(clock, dict):
+        return 'Unknown'
+    initial, increment = clock.get('initial'), clock.get('increment', 0)
+    # type() rather than isinstance(), because JSON true and false are ints too.
+    if any(type(value) is not int or value < 0 for value in (initial, increment)):
+        return 'Unknown'
+    return format_time_control(f'{initial}+{increment}')
 
 def _chess_game_sort_key(game):
-    # UTC dates and times are zero-padded so they sort chronologically.
+    # Dates and times are real and zero-padded, so as text they sort
+    # chronologically. An undated game's '' comes after every dated game
+    # in the newest-first order.
     return game.get('date', ''), game.get('utc_time', '')
 
 def fetch_chess_com_games(username='mtmccarthy14', max_games=10):
-    """Fetch recent games from Chess.com"""
+    """Fetch recent games from Chess.com, or return None on failure."""
     try:
         # Get available archives
         archives_url = f'https://api.chess.com/pub/player/{username}/games/archives'
         headers = {'User-Agent': 'MattMcCarthy.dev/1.0'}
         response = requests.get(archives_url, headers=headers, timeout=CHESS_API_TIMEOUT)
-        
+
         if response.status_code != 200:
-            return []
-        
-        archives = response.json().get('archives', [])
+            return None
+
+        archives = response.json()['archives']
+        if not isinstance(archives, list):
+            return None
+
         if not archives:
             return []
-        
-        # Get games from the most recent archives (last 2 months)
-        all_games = []
-        for archive_url in archives[-2:]:
-            try:
-                games_response = requests.get(f"{archive_url}/pgn", headers=headers, timeout=CHESS_API_TIMEOUT)
-                if games_response.status_code == 200:
-                    # Parse PGN to extract game info
-                    pgn_text = games_response.text
-                    games = parse_pgn_games(pgn_text)
-                    all_games.extend(games)
-            except Exception:
-                continue
-        
+
+        # The newest archive is required. The older one only fills spare slots.
+        all_games = _fetch_chess_com_archive(archives[-1], headers)
+        if all_games is None:
+            return None
+        if len(all_games) < max_games and len(archives) > 1:
+            older_games = _fetch_chess_com_archive(archives[-2], headers) or []
+            all_games = older_games + all_games
+
         all_games.sort(key=_chess_game_sort_key, reverse=True)
         return all_games[:max_games]
     except Exception as e:
         print(f"Error fetching Chess.com games: {e}")
-        return []
+        return None
+
+def _fetch_chess_com_archive(archive_url, headers):
+    try:
+        response = requests.get(f'{archive_url}/pgn', headers=headers, timeout=CHESS_API_TIMEOUT)
+        if response.status_code != 200:
+            return None
+        games = parse_pgn_games(response.text)
+        if not games and response.text.strip():
+            return None
+        return games
+    except Exception as e:
+        print(f"Error fetching Chess.com archive: {e}")
+        return None
+
+def _valid_pgn_value(value, pattern, time_format):
+    """Return a date or time tag if it is zero-padded and real, else ''."""
+    # The pattern is needed too: strptime accepts unpadded fields and
+    # non-ASCII digits, and both would break the text sort order.
+    if not re.fullmatch(pattern, value):
+        return ''
+    try:
+        datetime.strptime(value, time_format)
+    except ValueError:
+        return ''
+    return value
+
+def _valid_pgn_date(value):
+    return _valid_pgn_value(value, r'[0-9]{4}\.[0-9]{2}\.[0-9]{2}', '%Y.%m.%d')
+
+def _valid_pgn_time(value):
+    return _valid_pgn_value(value, r'[0-9]{2}:[0-9]{2}:[0-9]{2}', '%H:%M:%S')
 
 def parse_pgn_games(pgn_text):
     """Parse game metadata from a Chess.com PGN archive."""
@@ -487,20 +545,20 @@ def parse_pgn_games(pgn_text):
         if 'White' not in tags or 'Black' not in tags:
             continue
 
-        utc_date = tags.get('UTCDate', '')
-        utc_time = tags.get('UTCTime', '')
-        has_utc_date = re.fullmatch(r'\d{4}\.\d{2}\.\d{2}', utc_date)
+        utc_date = _valid_pgn_date(tags.get('UTCDate', ''))
+        utc_time = _valid_pgn_time(tags.get('UTCTime', ''))
         game = {
             'platform': 'Chess.com',
             'white': tags['White'],
             'black': tags['Black'],
             'result': tags.get('Result', ''),
-            'date': utc_date if has_utc_date else tags.get('Date', ''),
+            'date': utc_date or _valid_pgn_date(tags.get('Date', '')),
             'time_control': format_time_control(tags.get('TimeControl')),
             'eco': tags.get('ECO', ''),
             'opening': tags.get('Opening', 'Unknown'),
         }
-        if has_utc_date and re.fullmatch(r'\d{2}:\d{2}:\d{2}', utc_time):
+        # A UTC time only belongs with its own UTC date, not the fallback Date.
+        if utc_date and utc_time:
             game['utc_time'] = f'{utc_time}.000'
 
         link = tags.get('Link', '')
@@ -522,7 +580,7 @@ def parse_pgn_games(pgn_text):
     return games
 
 def fetch_lichess_games(username='midnightconquer', max_games=10):
-    """Fetch recent games from Lichess"""
+    """Fetch recent games from Lichess, or return None on failure."""
     try:
         # Lichess public API endpoint
         url = f'https://lichess.org/api/games/user/{username}'
@@ -536,38 +594,39 @@ def fetch_lichess_games(username='midnightconquer', max_games=10):
             'perfType': 'blitz,rapid,classical',
             'opening': 'true',
         }
-        
+
         response = requests.get(url, headers=headers, params=params, timeout=CHESS_API_TIMEOUT)
-        
+
         if response.status_code != 200:
-            return []
-        
+            return None
+
         games = []
-        for line in response.text.strip().split('\n'):
-            if line:
-                try:
-                    game_data = json.loads(line)
-                    created_at = game_data.get('createdAt')
-                    started = datetime.fromtimestamp(created_at / 1000, tz=timezone.utc) if created_at else None
-                    game = {
-                        'platform': 'Lichess',
-                        'white': game_data.get('players', {}).get('white', {}).get('user', {}).get('name', 'Unknown'),
-                        'black': game_data.get('players', {}).get('black', {}).get('user', {}).get('name', 'Unknown'),
-                        'result': get_lichess_result(game_data),
-                        'date': started.strftime('%Y.%m.%d') if started else '',
-                        'utc_time': started.time().isoformat(timespec='milliseconds') if started else '',
-                        'time_control': format_time_control(f"{game_data.get('clock', {}).get('initial', 0)}+{game_data.get('clock', {}).get('increment', 0)}") if game_data.get('clock') else 'Unknown',
-                        'opening': game_data.get('opening', {}).get('name', 'Unknown') if game_data.get('opening') else 'Unknown',
-                        'url': f"https://lichess.org/{game_data.get('id', '')}"
-                    }
-                    games.append(game)
-                except Exception:
-                    continue
-        
+        for line in response.text.split('\n'):
+            if not line.strip():
+                continue
+            game_data = json.loads(line)
+            game_id = game_data.get('id')
+            if not isinstance(game_id, str) or not game_id:
+                return None
+            created_at = game_data.get('createdAt')
+            started = datetime.fromtimestamp(created_at / 1000, tz=timezone.utc) if created_at else None
+            game = {
+                'platform': 'Lichess',
+                'white': game_data.get('players', {}).get('white', {}).get('user', {}).get('name', 'Unknown'),
+                'black': game_data.get('players', {}).get('black', {}).get('user', {}).get('name', 'Unknown'),
+                'result': get_lichess_result(game_data),
+                'date': started.strftime('%Y.%m.%d') if started else '',
+                'utc_time': started.time().isoformat(timespec='milliseconds') if started else '',
+                'time_control': format_lichess_clock(game_data.get('clock')),
+                'opening': game_data.get('opening', {}).get('name', 'Unknown') if game_data.get('opening') else 'Unknown',
+                'url': f'https://lichess.org/{game_id}',
+            }
+            games.append(game)
+
         return games
     except Exception as e:
         print(f"Error fetching Lichess games: {e}")
-        return []
+        return None
 
 def get_lichess_result(game_data):
     """Extract result from Lichess game data"""
@@ -630,14 +689,21 @@ def blog_post(slug):
     next_post = posts[current_index - 1] if current_index > 0 else None
 
     series = None
+    series_part = None
     series_prev = None
     series_next = None
     for series_slug, config in BLOG_SERIES.items():
         if slug not in config['post_slugs']:
             continue
         series = get_blog_series(series_slug, posts)
-        series_index = next(i for i, item in enumerate(series['posts'])
-                            if item['slug'] == slug)
+        if not series:
+            continue
+        series_index = next((i for i, item in enumerate(series['posts'])
+                             if item['slug'] == slug), None)
+        if series_index is None:
+            series = None
+            continue
+        series_part = series_index + 1
         if series_index > 0:
             series_prev = series['posts'][series_index - 1]
         if series_index < len(series['posts']) - 1:
@@ -646,7 +712,8 @@ def blog_post(slug):
 
     return render_template('blog_post.html', post=post, prev_post=prev_post,
                            next_post=next_post, series=series,
-                           series_prev=series_prev, series_next=series_next)
+                           series_part=series_part, series_prev=series_prev,
+                           series_next=series_next)
 
 @app.route('/projects')
 def projects():
@@ -704,43 +771,43 @@ def travel():
 def resume():
     return render_template('resume.html')
 
-def fetch_recent_games(max_games=10):
-    """Fetch recent games from both platforms in parallel with a hard deadline.
-
-    Returns whatever arrived in time; a slow or unreachable API just
-    contributes no games, so the page always renders promptly.
-    """
+def fetch_recent_games():
+    """Return each platform's games, using None for failures and missed deadlines."""
     executor = ThreadPoolExecutor(max_workers=2)
-    futures = [
-        executor.submit(fetch_chess_com_games, 'mtmccarthy14', 5),
-        executor.submit(fetch_lichess_games, 'midnightconquer', 5),
-    ]
-    deadline = time.monotonic() + CHESS_FETCH_DEADLINE
-    all_games = []
-    for future in futures:
-        try:
-            all_games.extend(future.result(timeout=max(0, deadline - time.monotonic())))
-        except Exception as e:
-            print(f"Error fetching chess games: {e}")
-    executor.shutdown(wait=False, cancel_futures=True)
-
-    all_games.sort(key=_chess_game_sort_key, reverse=True)
-    return all_games[:max_games]
+    try:
+        futures = {
+            'Chess.com': executor.submit(fetch_chess_com_games, max_games=5),
+            'Lichess': executor.submit(fetch_lichess_games, max_games=5),
+        }
+        completed, _ = wait(futures.values(), timeout=CHESS_FETCH_DEADLINE)
+        results = dict.fromkeys(futures)
+        for platform, future in futures.items():
+            if future in completed:
+                try:
+                    results[platform] = future.result()
+                except Exception as e:
+                    print(f"Error fetching {platform} games: {e}")
+        return results
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 @app.route('/chess')
 def chess():
-    # Check cache (empty results are cached too, so a down API
-    # isn't re-queried on every request)
-    current_time = time.time()
-    if _games_cache['data'] is not None and (current_time - _games_cache['timestamp']) < CACHE_TTL:
-        recent_games = _games_cache['data']
-    else:
-        recent_games = fetch_recent_games(max_games=10)
+    # Concurrent page loads share one refresh, even during an outage.
+    with _games_cache_lock:
+        cached_games = _games_cache['data']
+        if cached_games is None or time.time() - _games_cache['timestamp'] >= CACHE_TTL:
+            previous_games = cached_games or {}
+            cached_games = {
+                platform: games if games is not None else previous_games.get(platform, [])
+                for platform, games in fetch_recent_games().items()
+            }
+            _games_cache.update(data=cached_games, timestamp=time.time())
 
-        # Update cache
-        _games_cache['data'] = recent_games
-        _games_cache['timestamp'] = current_time
-
+    recent_games = sorted(
+        (game for games in cached_games.values() for game in games),
+        key=_chess_game_sort_key, reverse=True,
+    )
     return render_template('chess.html', recent_games=recent_games)
 
 @app.route('/jiu-jitsu')
@@ -759,8 +826,8 @@ def robots_txt():
     body = f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n"
     return Response(body, mimetype='text/plain')
 
-@app.route('/sitemap.xml')
-def sitemap_xml():
+def public_pages():
+    """Every public page's path and last-modified date, as listed in the sitemap."""
     posts = load_blog_posts()
     latest = posts[0]['date'].strftime('%Y-%m-%d') if posts else None
 
@@ -774,31 +841,39 @@ def sitemap_xml():
     for path in static_paths:
         # Homepage and blog index surface the latest posts, so use the newest post date
         lastmod = latest if path in ('/', '/blog') else None
-        pages.append({'loc': f'{SITE_URL}{path}', 'lastmod': lastmod})
+        pages.append({'path': path, 'lastmod': lastmod})
 
     for project in load_projects():
         if project.get('slug'):
-            pages.append({'loc': f"{SITE_URL}/projects/{project['slug']}", 'lastmod': None})
+            pages.append({'path': f"/projects/{project['slug']}", 'lastmod': None})
 
     for slug in STUDY_TOOLS:
-        pages.append({'loc': f'{SITE_URL}/study/{slug}', 'lastmod': None})
+        pages.append({'path': f'/study/{slug}', 'lastmod': None})
 
     for post in posts:
-        pages.append({'loc': f"{SITE_URL}/blog/{post['slug']}",
+        pages.append({'path': f"/blog/{post['slug']}",
                       'lastmod': post['date'].strftime('%Y-%m-%d')})
 
     # Category listing pages change when their newest post does
     for slug, category in get_blog_categories(posts).items():
         newest = max(p['date'] for p in category['posts'])
-        pages.append({'loc': f"{SITE_URL}/blog/category/{slug}",
+        pages.append({'path': f"/blog/category/{slug}",
                       'lastmod': newest.strftime('%Y-%m-%d')})
 
     for slug in BLOG_SERIES:
         series = get_blog_series(slug, posts)
-        newest = max((p['date'] for p in series['posts']), default=None)
-        pages.append({'loc': f'{SITE_URL}/blog/series/{slug}',
-                      'lastmod': newest.strftime('%Y-%m-%d') if newest else None})
+        if not series:
+            continue
+        newest = max(p['date'] for p in series['posts'])
+        pages.append({'path': f'/blog/series/{slug}',
+                      'lastmod': newest.strftime('%Y-%m-%d')})
 
+    return pages
+
+@app.route('/sitemap.xml')
+def sitemap_xml():
+    pages = [{'loc': f"{SITE_URL}{page['path']}", 'lastmod': page['lastmod']}
+             for page in public_pages()]
     xml = render_template('sitemap.xml', pages=pages)
     return Response(xml, mimetype='application/xml')
 

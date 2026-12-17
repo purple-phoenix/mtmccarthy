@@ -377,8 +377,11 @@
 
 <!-- Print Styles -->
 <style media="print">
-    nav, footer, button { display: none !important; }
+    nav, footer, button, a[href="#main-content"] { display: none !important; }
     body { background: white; }
+    /* Gradient headings are a background behind transparent letters, and
+       browsers leave backgrounds out of print unless the reader opts in. */
+    .gradient-text { background: none; -webkit-text-fill-color: #111827; }
     section { page-break-inside: avoid; }
 </style>
 {% endblock %}

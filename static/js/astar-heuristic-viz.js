@@ -68,7 +68,7 @@
     },
     manhattan: {
       label: 'h = Manhattan',
-      color: '#3b82f6', hover: '#2563eb',
+      color: '#1c6ef5', hover: '#2563eb',
       fn: (x, y) => Math.abs(x - GOAL.x) + Math.abs(y - GOAL.y),
       blurb: (expanded, pathLen) =>
         `<strong>Manhattan distance is admissible but blind to walls.</strong> ` +
@@ -77,7 +77,7 @@
     },
     vstar: {
       label: 'h = V* (perfect)',
-      color: '#6366f1', hover: '#4f46e5',
+      color: '#6164f1', hover: '#4f46e5',
       fn: (x, y) => VSTAR[key(x, y)],
       blurb: (expanded, pathLen) =>
         `<strong>V* gives A* the exact remaining cost.</strong> ` +
@@ -188,15 +188,15 @@
       for (let x = 0; x < W; x++) {
         const k = key(x, y);
         const cell = document.createElement('div');
-        let bg = '#ffffff', color = '#9ca3af', text = '', weight = 400, border = '1px solid #e5e7eb';
+        let bg = '#ffffff', color = '#6d7687', text = '', weight = 400, border = '1px solid #e5e7eb';
         if (WALLS.has(k)) {
           bg = '#374151'; border = '1px solid #374151';
         } else {
           if (hFn) text = String(hFn(x, y));
           if (expandedSet.has(k)) { bg = '#dbeafe'; color = '#1e40af'; }
-          if (pathSet.has(k)) { bg = '#6366f1'; color = '#e0e7ff'; border = '1px solid #4f46e5'; }
-          if (k === key(START.x, START.y)) { bg = '#22c55e'; color = '#fff'; text = 'S'; weight = 700; border = '1px solid #15803d'; }
-          if (k === key(GOAL.x, GOAL.y)) { bg = '#f59e0b'; color = '#fff'; text = 'G'; weight = 700; border = '1px solid #d97706'; }
+          if (pathSet.has(k)) { bg = '#4e51ef'; color = '#e0e7ff'; border = '1px solid #4f46e5'; }
+          if (k === key(START.x, START.y)) { bg = '#22c55e'; color = '#404040'; text = 'S'; weight = 700; border = '1px solid #15803d'; }
+          if (k === key(GOAL.x, GOAL.y)) { bg = '#f59e0b'; color = '#444444'; text = 'G'; weight = 700; border = '1px solid #d97706'; }
         }
         cell.style.cssText = `aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;border-radius:4px;background:${bg};color:${color};border:${border};font-family:monospace;font-size:11px;font-weight:${weight};transition:background 0.15s;`;
         cell.textContent = text;
@@ -211,7 +211,7 @@
     const item = (bg, label) =>
       `<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;border-radius:3px;background:${bg};display:inline-block;"></span>${label}</span>`;
     legend.innerHTML =
-      item('#dbeafe', 'expanded') + item('#6366f1', 'optimal path') +
+      item('#dbeafe', 'expanded') + item('#4e51ef', 'optimal path') +
       item('#22c55e', 'start') + item('#f59e0b', 'goal') + item('#374151', 'wall');
     panel.appendChild(legend);
 

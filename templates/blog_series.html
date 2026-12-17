@@ -41,7 +41,11 @@
     <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
         <div class="blog-content mb-12">
             <p>AstroAI is the product work behind <a href="https://myastrologyinsights.com">Astrology Insights</a>. This series is about the decisions around the product: what has shipped, what is still being tested, and how I separate useful evidence from confident-sounding output.</p>
-            <p>Read the five parts in order. Each one stands alone, but together they trace a path from product trust to delivery discipline, controlled distribution, valuation, and measurable user value.</p>
+            {% if series.posts|length == 1 %}
+            <p>Read the available part below. It stands alone as part of a path from product trust to delivery discipline, controlled distribution, valuation, and measurable user value.</p>
+            {% else %}
+            <p>Read the {{ series.count_word }} parts in order. Each one stands alone, but together they trace a path from product trust to delivery discipline, controlled distribution, valuation, and measurable user value.</p>
+            {% endif %}
         </div>
 
         <ol class="space-y-6" aria-label="AstroAI series articles">

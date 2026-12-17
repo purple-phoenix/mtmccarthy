@@ -5,9 +5,11 @@ timeout/failure fallbacks, the per-request timeout wiring, the overall
 fetch deadline, and the 5-minute result cache (including empty results).
 """
 import json
+import re
 import threading
 import time
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -117,6 +119,15 @@ def test_chess_com_sorts_by_utc_time_before_truncating(chess_apis):
     assert [game['white'] for game in site.fetch_chess_com_games(max_games=1)] == ['opponent2']
 
 
+def test_chess_com_skips_older_archive_when_newest_fills_limit(chess_apis):
+    games = site.fetch_chess_com_games(max_games=2)
+
+    assert len(games) == 2
+    assert [url.rsplit('/', 2)[-2:] for url, _ in chess_apis] == [
+        ['games', 'archives'], ['03', 'pgn'],
+    ]
+
+
 def test_chess_com_requests_use_configured_timeout(chess_apis):
     site.fetch_chess_com_games()
 
@@ -125,18 +136,18 @@ def test_chess_com_requests_use_configured_timeout(chess_apis):
         assert kwargs.get('timeout') == site.CHESS_API_TIMEOUT
 
 
-def test_chess_com_timeout_returns_empty(monkeypatch):
+def test_chess_com_timeout_reports_failure(monkeypatch):
     def timing_out(url, **kwargs):
         raise requests.exceptions.Timeout('simulated timeout')
 
     monkeypatch.setattr(site.requests, 'get', timing_out)
-    assert site.fetch_chess_com_games() == []
+    assert site.fetch_chess_com_games() is None
 
 
-def test_chess_com_non_200_returns_empty(monkeypatch):
+def test_chess_com_non_200_reports_failure(monkeypatch):
     monkeypatch.setattr(site.requests, 'get',
                         lambda url, **kwargs: FakeResponse(status_code=503))
-    assert site.fetch_chess_com_games() == []
+    assert site.fetch_chess_com_games() is None
 
 
 def test_lichess_success_parses_games(chess_apis):
@@ -171,10 +182,11 @@ def test_lichess_formats_dates_in_utc(chess_apis, monkeypatch):
         time.tzset()
 
 
-def test_recent_games_interleaves_platforms_by_utc_time(chess_apis):
-    assert [game['white'] for game in site.fetch_recent_games()] == [
-        'midnightconquer', 'opponent2', 'rival2', 'mtmccarthy14',
-    ]
+def test_fetch_recent_games_returns_each_platforms_games(chess_apis):
+    games = site.fetch_recent_games()
+
+    assert [game['white'] for game in games['Chess.com']] == ['opponent2', 'mtmccarthy14']
+    assert [game['white'] for game in games['Lichess']] == ['midnightconquer', 'rival2']
 
 
 def test_chess_page_renders_chess_com_game_link_and_opening(client, chess_apis):
@@ -185,16 +197,178 @@ def test_chess_page_renders_chess_com_game_link_and_opening(client, chess_apis):
     assert b'Scandinavian Defense' in response.data
 
 
-def test_lichess_connection_error_returns_empty(monkeypatch):
+CHESS_COM_GAME = b'href="https://www.chess.com/game/live/987654321"'
+LICHESS_GAME = b'href="https://lichess.org/abcd1234"'
+NEW_LICHESS_GAME = b'href="https://lichess.org/fresh1234"'
+OLDER_CHESS_COM_GAME = b'href="https://www.chess.com/game/live/555222"'
+NO_RECENT_GAMES = b'No recent games found.'
+
+
+def test_chess_page_shows_games_from_both_healthy_platforms(client, chess_apis):
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    game_links = (LICHESS_GAME, CHESS_COM_GAME, b'href="https://lichess.org/efgh5678"',
+                  b'href="https://www.chess.com/game/live/123456789"')
+    positions = [response.data.index(link) for link in game_links]
+    assert positions == sorted(positions)
+    assert NO_RECENT_GAMES not in response.data
+
+
+def test_chess_page_keeps_both_platforms_after_cache_expires_in_outage(client, chess_apis, monkeypatch):
+    assert client.get('/chess').status_code == 200
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    failed_calls = []
+
+    def outage(url, **kwargs):
+        failed_calls.append(url)
+        return FakeResponse(status_code=503)
+
+    monkeypatch.setattr(site.requests, 'get', outage)
+
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    assert CHESS_COM_GAME in response.data
+    assert LICHESS_GAME in response.data
+    assert NO_RECENT_GAMES not in response.data
+    assert len(failed_calls) == 2
+    assert client.get('/chess').data == response.data
+    assert len(failed_calls) == 2
+
+
+@pytest.mark.parametrize('failure', ['http', 'deadline'])
+def test_chess_page_keeps_last_chess_com_games_and_updates_lichess(client, chess_apis, monkeypatch, failure):
+    assert client.get('/chess').status_code == 200
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    release_chess_com = threading.Event()
+
+    if failure == 'deadline':
+        monkeypatch.setattr(site, 'CHESS_FETCH_DEADLINE', 0.5)
+
+    def chess_com_down(url, **kwargs):
+        if url.startswith('https://api.chess.com/'):
+            if failure == 'deadline':
+                release_chess_com.wait(timeout=10)
+                return FakeResponse(json_data={'archives': []})
+            return FakeResponse(status_code=503)
+        return FakeResponse(text=SAMPLE_LICHESS_NDJSON.replace('abcd1234', 'fresh1234'))
+
+    monkeypatch.setattr(site.requests, 'get', chess_com_down)
+
+    try:
+        response = client.get('/chess')
+    finally:
+        release_chess_com.set()
+
+    assert response.status_code == 200
+    assert CHESS_COM_GAME in response.data
+    assert NEW_LICHESS_GAME in response.data
+    assert LICHESS_GAME not in response.data
+
+
+def test_chess_page_keeps_last_games_when_newest_archive_fails(client, chess_apis, monkeypatch):
+    assert client.get('/chess').status_code == 200
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    healthy_get = site.requests.get
+
+    def newest_month_fails(url, **kwargs):
+        if url.endswith('/2024/03/pgn'):
+            return FakeResponse(status_code=500)
+        if url.endswith('/2024/02/pgn'):
+            older = SAMPLE_PGN.replace('2024.03', '2024.02').replace('987654321', '555222')
+            return FakeResponse(text=older)
+        return healthy_get(url, **kwargs)
+
+    monkeypatch.setattr(site.requests, 'get', newest_month_fails)
+
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    assert CHESS_COM_GAME in response.data
+    assert LICHESS_GAME in response.data
+    assert OLDER_CHESS_COM_GAME not in response.data
+
+
+@pytest.mark.parametrize('older_failure', [500, 404, 'timeout', 'invalid-pgn'])
+@pytest.mark.parametrize('warm_cache', [False, True], ids=['cold', 'warm'])
+def test_chess_page_shows_newest_games_when_older_archive_fails(
+    client, chess_apis, monkeypatch, older_failure, warm_cache,
+):
+    if warm_cache:
+        assert CHESS_COM_GAME in client.get('/chess').data
+        site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    healthy_get = site.requests.get
+    attempted_months = []
+
+    def older_month_fails(url, **kwargs):
+        if url.endswith('/2024/03/pgn'):
+            attempted_months.append('03')
+            return FakeResponse(text=SAMPLE_PGN.replace('987654321', '123456780'))
+        if url.endswith('/2024/02/pgn'):
+            attempted_months.append('02')
+            if older_failure == 'timeout':
+                raise requests.exceptions.Timeout('simulated older archive timeout')
+            if older_failure == 'invalid-pgn':
+                return FakeResponse(text='<html>Archive unavailable</html>')
+            return FakeResponse(status_code=older_failure)
+        return healthy_get(url, **kwargs)
+
+    monkeypatch.setattr(site.requests, 'get', older_month_fails)
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    assert b'href="https://www.chess.com/game/live/123456780"' in response.data
+    assert CHESS_COM_GAME not in response.data
+    assert LICHESS_GAME in response.data
+    assert attempted_months == ['03', '02']
+
+
+def test_chess_page_replaces_last_games_with_successful_empty_response(client, chess_apis, monkeypatch):
+    assert client.get('/chess').status_code == 200
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    monkeypatch.setattr(site.requests, 'get', lambda *a, **k: FakeResponse(json_data={'archives': []}))
+
+    response = client.get('/chess')
+
+    assert response.status_code == 200
+    assert NO_RECENT_GAMES in response.data
+    assert CHESS_COM_GAME not in response.data and LICHESS_GAME not in response.data
+
+
+@pytest.mark.parametrize(('url_suffix', 'body'), [
+    ('/2024/03/pgn', '<html>Archive unavailable</html>'),
+    ('/midnightconquer', '{"error": "Unavailable"}'),
+    ('/midnightconquer', SAMPLE_LICHESS_NDJSON.replace('abcd1234', 'fresh1234') + '\n{"id":'),
+], ids=['bad-pgn', 'error-json', 'truncated-ndjson'])
+def test_chess_page_keeps_last_games_when_api_returns_invalid_body(
+    client, chess_apis, monkeypatch, url_suffix, body,
+):
+    before = client.get('/chess')
+    assert CHESS_COM_GAME in before.data and LICHESS_GAME in before.data
+    site._games_cache['timestamp'] -= site.CACHE_TTL + 1
+    healthy_get = site.requests.get
+
+    def invalid_body(url, **kwargs):
+        if url.endswith(url_suffix):
+            return FakeResponse(text=body)
+        return healthy_get(url, **kwargs)
+
+    monkeypatch.setattr(site.requests, 'get', invalid_body)
+
+    assert client.get('/chess').data == before.data
+
+
+def test_lichess_connection_error_reports_failure(monkeypatch):
     def failing(url, **kwargs):
         raise requests.exceptions.ConnectionError('simulated outage')
 
     monkeypatch.setattr(site.requests, 'get', failing)
-    assert site.fetch_lichess_games() == []
+    assert site.fetch_lichess_games() is None
 
 
 def test_fetch_recent_games_enforces_overall_deadline(monkeypatch):
-    """A hung platform contributes nothing; the fast one still gets through."""
+    """Report a hung platform as failed and return the fast platform's games."""
     monkeypatch.setattr(site, 'CHESS_FETCH_DEADLINE', 0.2)
 
     release_hung_fetch = threading.Event()
@@ -214,31 +388,34 @@ def test_fetch_recent_games_enforces_overall_deadline(monkeypatch):
     finally:
         release_hung_fetch.set()
 
-    assert games == fast_games
+    assert games == {'Chess.com': None, 'Lichess': fast_games}
     assert elapsed < 2, f'deadline not enforced (took {elapsed:.2f}s)'
 
 
-def test_chess_route_caches_results(client, monkeypatch):
-    fetches = []
-
-    def fake_fetch(max_games=10):
-        fetches.append(max_games)
-        return [{'platform': 'Lichess', 'white': 'a', 'black': 'b',
-                 'result': '1-0', 'date': '2024.03.01', 'time_control': '5+0',
-                 'opening': 'Sicilian', 'url': 'https://lichess.org/x'}]
-
-    monkeypatch.setattr(site, 'fetch_recent_games', fake_fetch)
-
+def test_chess_route_caches_results(client, chess_apis):
     assert client.get('/chess').status_code == 200
+    assert len(chess_apis) == 4
     assert client.get('/chess').status_code == 200
-    assert len(fetches) == 1, 'second request within TTL must hit the cache'
+    assert len(chess_apis) == 4, 'second request within TTL must hit the cache'
 
     site._games_cache['timestamp'] -= site.CACHE_TTL + 1
     assert client.get('/chess').status_code == 200
-    assert len(fetches) == 2, 'expired cache must trigger a refetch'
+    assert len(chess_apis) == 8, 'expired cache must trigger a refetch'
 
 
-def test_chess_route_caches_empty_result_on_failure(client, monkeypatch):
+def test_chess_route_expires_when_wall_time_advances_during_pause(client, chess_apis, monkeypatch):
+    wall_time = 1700000000
+    monkeypatch.setattr(site, 'time', SimpleNamespace(time=lambda: wall_time, monotonic=lambda: 100))
+
+    assert client.get('/chess').status_code == 200
+    calls_before_pause = len(chess_apis)
+    wall_time += site.CACHE_TTL + 1
+
+    assert client.get('/chess').status_code == 200
+    assert len(chess_apis) == 2 * calls_before_pause
+
+
+def test_chess_route_does_not_retry_cold_outage_within_ttl(client, monkeypatch):
     calls = []
 
     def failing(url, **kwargs):
@@ -247,8 +424,10 @@ def test_chess_route_caches_empty_result_on_failure(client, monkeypatch):
 
     monkeypatch.setattr(site.requests, 'get', failing)
 
-    assert client.get('/chess').status_code == 200
-    assert site._games_cache['data'] == []
+    response = client.get('/chess')
+    assert response.status_code == 200
+    assert NO_RECENT_GAMES in response.data
+    assert len(calls) == 2
 
     calls.clear()
     assert client.get('/chess').status_code == 200
@@ -258,9 +437,24 @@ def test_chess_route_caches_empty_result_on_failure(client, monkeypatch):
 @pytest.mark.parametrize('raw,expected', [
     ('900+10', '15+10'),
     ('300+0', '5+0'),
-    ('5+3', '5+3'),
+    ('5+3', '0:05+3'),
     ('600', '10'),
-    ('30', '30'),
+    ('30', '0:30'),
+    ('3630+30', '60:30+30'),
+    ('0+3', '0+3'),
+    # Leading zeros are dropped and do not count toward the length limit.
+    ('0000000600+3', '10+3'),
+    ('0000000180', '3'),
+    ('180+02', '3+2'),
+    ('180+00', '3+0'),
+    ('000+00', '0+0'),
+    pytest.param('0' * 1000, '0', id='1000-zeros'),
+    pytest.param('0' * 1000 + '90+3', '1:30+3', id='1000-zeros-then-90+3'),
+    # More than nine significant digits is not a clock, so it is unchanged.
+    ('999999999+2', '16666666:39+2'),
+    ('1000000000+2', '1000000000+2'),
+    ('0001000000000+02', '0001000000000+02'),
+    pytest.param('9' * 5000, '9' * 5000, id='5000-nines'),
     ('Unknown', 'Unknown'),
     ('', 'Unknown'),
     (None, 'Unknown'),
@@ -268,6 +462,72 @@ def test_chess_route_caches_empty_result_on_failure(client, monkeypatch):
 ])
 def test_format_time_control(raw, expected):
     assert site.format_time_control(raw) == expected
+
+
+def _rendered_clocks(client, monkeypatch, time_control, clock):
+    """Load /chess with one game per platform; return each card's clock label."""
+    pgn = '[White "mtmccarthy14"]\n[Black "rival"]\n[Result "1-0"]'
+    if time_control is not None:
+        pgn += f'\n[TimeControl "{time_control}"]'
+    game = {'id': 'abcd1234', 'players': {}}
+    if clock is not None:
+        game['clock'] = clock
+
+    def fake_get(url, **kwargs):
+        if url.endswith('/games/archives'):
+            return FakeResponse(json_data={'archives': ['https://api.chess.com/2024/03']})
+        return FakeResponse(text=pgn if url.endswith('/pgn') else json.dumps(game))
+
+    monkeypatch.setattr(site.requests, 'get', fake_get)
+    response = client.get('/chess')
+    assert response.status_code == 200
+    assert [len(games) for games in site._games_cache['data'].values()] == [1, 1]
+
+    labels = {}
+    # Each card starts with its platform badge and shows its clock last.
+    cards = re.split(r'<span[^>]*>\s*(Chess\.com|Lichess)\s*</span>', response.get_data(as_text=True))
+    for platform, card in zip(cards[1::2], cards[2::2]):
+        label = re.search(r'fa-clock[^>]*></i>([^<]*)</span>', card)
+        labels[platform] = label[1] if label else None
+    assert set(labels) == {'Chess.com', 'Lichess'}
+    return labels
+
+
+@pytest.mark.parametrize('increment', [None, 0, 3])
+@pytest.mark.parametrize('seconds,base', [
+    (30, '0:30'),
+    (60, '1'),
+    (90, '1:30'),
+    (120, '2'),
+    (900, '15'),
+    (1800, '30'),
+])
+def test_chess_page_shows_exact_clock(client, monkeypatch, seconds, base, increment):
+    time_control, clock = str(seconds), {'initial': seconds}
+    if increment is not None:
+        time_control += f'+{increment}'
+        clock['increment'] = increment
+
+    assert _rendered_clocks(client, monkeypatch, time_control, clock) == {
+        'Chess.com': base if increment is None else f'{base}+{increment}',
+        'Lichess': f'{base}+{increment or 0}',
+    }
+
+
+@pytest.mark.parametrize('time_control', ['?', '-', '1/86400', '40/9000:300', '*180', '90+3+7', '90+', '90.5+3'])
+def test_chess_page_keeps_unsupported_pgn_controls(client, monkeypatch, time_control):
+    assert _rendered_clocks(client, monkeypatch, time_control, None) == {
+        'Chess.com': time_control, 'Lichess': None,
+    }
+
+
+@pytest.mark.parametrize('clock', [
+    None, {}, [], {'increment': 3}, {'initial': None}, {'initial': 'weird', 'increment': 3},
+    {'initial': 90.5, 'increment': 3}, {'initial': True}, {'initial': -90, 'increment': 3},
+    {'initial': 90, 'increment': None}, {'initial': 90, 'increment': 1.5},
+])
+def test_chess_page_hides_incomplete_clocks(client, monkeypatch, clock):
+    assert _rendered_clocks(client, monkeypatch, None, clock) == {'Chess.com': None, 'Lichess': None}
 
 
 def test_parse_pgn_games_extracts_tags():
@@ -308,6 +568,100 @@ def test_parse_pgn_games_falls_back_to_legacy_tags():
     assert game['date'] == '2024.03.11'
     assert game['opening'] == 'Scandinavian Defense'
     assert game['url'] == 'https://www.chess.com/game/live/123456789'
+
+
+def pgn_game(white, **tags):
+    """Build one Chess.com PGN block from synthetic tags."""
+    tags = {'White': white, 'Black': 'rival', 'Result': '1-0', **tags}
+    return '\n'.join(f'[{key} "{value}"]' for key, value in tags.items()) + '\n\n1. e4 1-0'
+
+
+@pytest.mark.parametrize('utc_date', ['2024.02.29', '2000.02.29', '2023.02.28', '2024.12.31'])
+def test_parse_pgn_games_prefers_real_utc_dates(utc_date):
+    game, = site.parse_pgn_games(
+        pgn_game('a', Date='2024.03.11', UTCDate=utc_date, UTCTime='23:59:59'))
+
+    assert (game['date'], game['utc_time']) == (utc_date, '23:59:59.000')
+
+
+IMPOSSIBLE_OR_UNKNOWN_DATES = [
+    '2023.02.29', '1900.02.29', '2024.02.30', '2024.04.31', '2024.19.12', '2024.00.12',
+    '2024.03.00', '2024.03.32', '0000.03.12', '????.??.??', '2024.??.??', '2024.03.??',
+    '2024.3.12', '2024-03-12', '٢٠٢٤.٠٣.١٢', '',
+]
+
+
+@pytest.mark.parametrize('utc_date', IMPOSSIBLE_OR_UNKNOWN_DATES)
+def test_parse_pgn_games_uses_date_tag_without_utc_time_when_utc_date_is_invalid(utc_date):
+    game, = site.parse_pgn_games(
+        pgn_game('a', Date='2024.03.11', UTCDate=utc_date, UTCTime='12:00:00'))
+
+    assert game['date'] == '2024.03.11'
+    assert 'utc_time' not in game
+
+
+@pytest.mark.parametrize('date', IMPOSSIBLE_OR_UNKNOWN_DATES)
+def test_parse_pgn_games_leaves_games_without_a_real_date_undated(date):
+    game, = site.parse_pgn_games(pgn_game('a', Date=date, UTCDate='????.??.??', UTCTime='12:00:00'))
+
+    assert game['date'] == ''
+    assert 'utc_time' not in game
+
+
+@pytest.mark.parametrize('utc_time', [
+    '24:00:00', '29:10:00', '12:60:00', '12:00:60', '??:??:??', '1:02:03', '12:00', '١٢:٠٠:٠٠', '',
+])
+def test_parse_pgn_games_keeps_utc_date_when_utc_time_is_invalid(utc_time):
+    game, = site.parse_pgn_games(
+        pgn_game('a', Date='2024.03.11', UTCDate='2024.03.12', UTCTime=utc_time))
+
+    assert game['date'] == '2024.03.12'
+    assert 'utc_time' not in game
+
+
+def test_chess_page_orders_impossible_dates_behind_real_ones(client, monkeypatch):
+    """Bad timestamps must not win a slot before truncation or lead the merged page."""
+    newest_archive = '\n\n\n'.join([
+        pgn_game('undated', Date='????.??.??', UTCDate='????.??.??', UTCTime='??:??:??'),
+        pgn_game('undated-month-19', Date='2024.19.12', UTCDate='2024.19.12', UTCTime='10:00:00'),
+        pgn_game('fallback-mar-09', Date='2024.03.09', UTCDate='2024.19.12', UTCTime='23:00:00'),
+        pgn_game('hour-29-mar-10', Date='2024.03.10', UTCDate='2024.03.10', UTCTime='29:00:00'),
+        pgn_game('real-mar-10', Date='2024.03.10', UTCDate='2024.03.10', UTCTime='08:00:00'),
+        pgn_game('real-mar-12', Date='2024.03.11', UTCDate='2024.03.12', UTCTime='00:20:00'),
+        pgn_game('real-feb-29', Date='2024.02.29', UTCDate='2024.02.29', UTCTime='09:00:00'),
+    ])
+    lichess = '\n'.join(json.dumps({
+        'id': name,
+        'players': {'white': {'user': {'name': name}}, 'black': {'user': {'name': 'rival'}}},
+        **({'createdAt': int(started.timestamp() * 1000)} if started else {}),
+    }) for name, started in [
+        ('lichess-mar-12', datetime(2024, 3, 12, 0, 30, tzinfo=timezone.utc)),
+        ('lichess-mar-10', datetime(2024, 3, 10, 7, 0, tzinfo=timezone.utc)),
+        ('lichess-undated', None),
+    ])
+
+    def fake_get(url, **kwargs):
+        if url.endswith('/games/archives'):
+            return FakeResponse(json_data={'archives': ['https://api.chess.com/pub/player/x/games/2024/03']})
+        if url.endswith('/2024/03/pgn'):
+            return FakeResponse(text=newest_archive)
+        if url.startswith('https://lichess.org/'):
+            return FakeResponse(text=lichess)
+        raise AssertionError(f'unexpected URL {url}')
+
+    monkeypatch.setattr(site.requests, 'get', fake_get)
+
+    # Five of the seven games fit, so both undated ones are cut.
+    assert [game['white'] for game in site.fetch_chess_com_games(max_games=5)] == [
+        'real-mar-12', 'real-mar-10', 'hour-29-mar-10', 'fallback-mar-09', 'real-feb-29',
+    ]
+
+    page = client.get('/chess').get_data(as_text=True)
+    assert re.findall(r'(?:real|hour|fallback|undated|lichess)-[\w-]+(?=</div>)', page) == [
+        'lichess-mar-12', 'real-mar-12', 'real-mar-10', 'lichess-mar-10', 'hour-29-mar-10',
+        'fallback-mar-09', 'real-feb-29', 'lichess-undated',
+    ]
+    assert '????.??.??' not in page and '2024.19.12' not in page
 
 
 def test_parse_pgn_games_rejects_offsite_game_links():
