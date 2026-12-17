@@ -435,6 +435,7 @@ def test_focus_is_not_pulled_back_after_tabbing_out(offline_page, app_server):
     page, errors = open_simulation(offline_page, app_server)
 
     start_held_large_run(page, 'Enter')
+    assert focused(page) == 'reset'
     # The run buttons are off, so Shift+Tab from Reset leaves the widget
     page.keyboard.press('Shift+Tab')
     left_to = page.evaluate('document.activeElement.outerHTML')
@@ -451,9 +452,45 @@ def test_focus_moved_to_the_strip_during_a_run_stays_there(offline_page, app_ser
     page, errors = open_simulation(offline_page, app_server)
 
     start_held_large_run(page, 'Enter')
+    assert focused(page) == 'reset'
     page.keyboard.press('Tab')
     assert focused(page) == 'candidates-grid'
 
     finish_held_run(page)
     assert focused(page) == 'candidates-grid'
+    assert errors == []
+
+
+def test_a_run_started_while_the_strip_has_focus_leaves_focus_there(offline_page, app_server):
+    page, errors = open_simulation(offline_page, app_server)
+    page.evaluate(HOLD_BATCHES)
+    page.focus('.candidates-grid')
+
+    # A script click, as from a pointer that does not take focus
+    page.evaluate("document.getElementById('run-10000').click()")
+    assert page.evaluate('window.secretaryViz.isRunning()')
+    assert focused(page) == 'candidates-grid'
+
+    finish_held_run(page)
+    assert results_recorded(page) == 10_000
+    assert focused(page) == 'candidates-grid'
+    assert errors == []
+
+
+@pytest.mark.parametrize('button, expected', [('run-100', 100), ('run-10000', 10_000)])
+def test_holding_enter_on_a_run_button_runs_once(offline_page, app_server, button, expected):
+    page, errors = open_simulation(offline_page, app_server)
+    page.focus(f'#{button}')
+
+    page.keyboard.down('Enter')
+    wait_for_timers(page)
+    assert results_recorded(page) == expected
+    assert focused(page) == button
+    # Key repeats on the button focus came back to must not start another run
+    page.keyboard.down('Enter')
+    page.keyboard.down('Enter')
+    page.keyboard.up('Enter')
+    wait_for_timers(page)
+
+    assert results_recorded(page) == expected
     assert errors == []

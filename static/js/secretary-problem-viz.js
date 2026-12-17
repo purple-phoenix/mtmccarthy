@@ -126,8 +126,10 @@ class SecretaryProblemViz {
         const run = { remaining: count, timer: null, returnFocus: null };
         this.activeRun = run;
         const pressed = this.focusedControl();
+        const fromRunButton = pressed !== null &&
+            this.container.querySelector(pressed).matches('button[data-run]');
         this.setRunButtonsDisabled(true);
-        if (pressed !== null && pressed !== '#reset') {
+        if (fromRunButton) {
             // A disabled button drops focus to the page. Reset stays live and
             // stops the run, so it holds focus until the run ends.
             run.returnFocus = pressed;
@@ -508,14 +510,17 @@ class SecretaryProblemViz {
             resetBtn.onclick = () => {
                 this.reset();
             };
-            // Enter clicks on every key repeat. A held Enter that started a
-            // large run would repeat on Reset, where focus moved, and cancel it.
-            resetBtn.onkeydown = (event) => {
-                if (event.repeat && event.key === 'Enter' && this.isRunning()) {
-                    event.preventDefault();
-                }
-            };
         }
+
+        // Enter clicks a button on every key repeat. Now that focus stays on
+        // the widget's buttons, a held Enter would keep adding runs, or repeat
+        // on Reset, where a large run moves focus, and cancel it. One press
+        // of Enter is one click.
+        this.container.onkeydown = (event) => {
+            if (event.repeat && event.key === 'Enter' && event.target.matches('button')) {
+                event.preventDefault();
+            }
+        };
 
         this.restoreFocus(focusTarget);
         
