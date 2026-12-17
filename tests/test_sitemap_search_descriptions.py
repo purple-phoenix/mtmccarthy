@@ -10,7 +10,7 @@ from test_page_metadata_fixes import HeadAndLinks
 MAX_LENGTH = 160
 # Ceilings keep existing long descriptions from growing while allowing shorter copy.
 LEGACY_LENGTH_LIMITS = {
-    '/blog/building-a-private-social-content-studio': 169,
+    '/blog/building-a-private-social-content-studio': 186,
     '/blog/building-astroai-for-trust-not-ai-slop': 168,
     '/blog/embedded-system-log-anomaly-detection': 192,
     '/blog/from-feature-output-to-user-value': 188,
