@@ -20,8 +20,8 @@ Step by step:
   2. Reverse-geocode OFFLINE to the nearest of ~400 bundled places
      (scripts/places.json: major cities, capitals, well-known destinations).
   3. Sort by time and cluster into trips: a photo joins the current trip when it
-     is within 150 km of the trip's first photo and less than 5 days after the
-     previous photo; otherwise it starts a new trip.
+     is within 150 km of the trip's first photo and at most 5 days after the
+     previous photo. Otherwise it starts a new trip.
   4. Write content/travel-proposal.json: one entry per trip with a suggested
      slug, name, country, lat/lng, dates, photo count, a few sample filenames,
      a placeholder summary, and the full photo list used by --apply.
@@ -32,6 +32,7 @@ Step by step:
 
 Options: --proposal PATH (default content/travel-proposal.json), --root PATH
 (repo root for --apply), --max-km (default 150), --gap-days (default 5).
+Both grouping limits accept finite, non-negative numbers, including fractions.
 """
 from __future__ import annotations
 
@@ -147,6 +148,16 @@ def scan_folder(folder: Path) -> list:
 
 # ------------------------------------------------------------ clustering
 
+def _validate_limit(value: float, name: str) -> None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            if value >= 0 and math.isfinite(value):
+                return
+        except OverflowError:
+            pass  # The integer is too large to represent as a float.
+    raise ValueError(f'{name} must be a finite, non-negative number')
+
+
 def cluster_trips(photos: list, max_km: float = DEFAULT_MAX_KM, gap_days: float = DEFAULT_GAP_DAYS) -> list:
     """Group located, dated photo metadata into trips.
 
@@ -155,6 +166,8 @@ def cluster_trips(photos: list, max_km: float = DEFAULT_MAX_KM, gap_days: float 
     the trip's previous photo; otherwise it starts a new trip. Photos without
     a location or time are left out (callers report them as skipped).
     """
+    _validate_limit(max_km, 'max_km')
+    _validate_limit(gap_days, 'gap_days')
     usable = sorted((p for p in photos if p.get('lat') is not None and p.get('taken')),
                     key=lambda p: p['taken'])
     trips = []
@@ -247,6 +260,15 @@ def apply_proposal(proposal: dict, root: Path) -> int:
     return count
 
 
+def _limit_arg(raw: str) -> float:
+    try:
+        value = float(raw)
+        _validate_limit(value, 'limit')
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__.split('\n\n', 1)[0],
@@ -260,9 +282,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help='Proposal file to write, or to read with --apply')
     parser.add_argument('--root', type=Path, default=REPO_ROOT,
                         help='Repo root containing static/ and content/ (default: this repo)')
-    parser.add_argument('--max-km', type=float, default=DEFAULT_MAX_KM,
+    parser.add_argument('--max-km', type=_limit_arg, default=DEFAULT_MAX_KM,
                         help='Photos farther than this from a trip start a new trip')
-    parser.add_argument('--gap-days', type=float, default=DEFAULT_GAP_DAYS,
+    parser.add_argument('--gap-days', type=_limit_arg, default=DEFAULT_GAP_DAYS,
                         help='A gap longer than this between photos starts a new trip')
     return parser
 
@@ -283,8 +305,12 @@ def main(argv=None) -> int:
         raise SystemExit(f'no photos found under {args.folder}')
     proposal = build_proposal(photos, load_places(), max_km=args.max_km,
                               gap_days=args.gap_days, base=args.folder)
+    try:
+        contents = json.dumps(proposal, indent=2, ensure_ascii=False, allow_nan=False)
+    except ValueError as exc:
+        raise SystemExit(f'Cannot write proposal: {exc}') from None
     args.proposal.parent.mkdir(parents=True, exist_ok=True)
-    args.proposal.write_text(json.dumps(proposal, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    args.proposal.write_text(contents + '\n', encoding='utf-8')
     print(f"{len(photos)} photo(s) scanned, {len(proposal['trips'])} trip(s) proposed, "
           f"{len(proposal['skipped'])} skipped (no location/time).")
     for trip in proposal['trips']:

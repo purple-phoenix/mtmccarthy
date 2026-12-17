@@ -215,6 +215,8 @@ The search meta description uses `search_description` when provided and falls ba
 
 **Many trips at once from a Google Takeout export** (grouping is automatic):
 
+Set grouping limits when creating the proposal in step 2. Both `--max-km` and `--gap-days` accept finite, non-negative numbers, including fractions. For example, `--gap-days 0.5` allows up to 12 hours between photos. Use `--max-km 0` for identical locations or `--gap-days 0` for identical capture times. Invalid limits stop the import before it scans photos or writes a proposal.
+
 1. At [takeout.google.com](https://takeout.google.com) deselect all, select **Google Photos**, export, download, and unzip.
 2. `python scripts/import_takeout.py ~/Downloads/Takeout/Google\ Photos` reads each photo's capture time and GPS from the Takeout JSON sidecars (falling back to EXIF), reverse-geocodes **offline** against the bundled `scripts/places.json`, clusters photos into trips (same place within 150 km, gaps over 5 days start a new trip), skips photos with no location, and writes `content/travel-proposal.json` (git-ignored).
 3. Review the proposal: fix names/slugs, write a `summary` for each trip, delete trips you don't want, trim `photos` lists.

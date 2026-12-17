@@ -63,6 +63,63 @@ def test_cluster_thresholds_are_configurable():
     assert len(takeout.cluster_trips(photos, gap_days=2)) == 2
 
 
+@pytest.mark.parametrize('function, args', [(takeout.cluster_trips, ()), (takeout.build_proposal, (PLACES,))])
+@pytest.mark.parametrize('name', ['max_km', 'gap_days'])
+@pytest.mark.parametrize('value', [-0.1, float('nan'), float('inf'), float('-inf'),
+                                   True, '1', pytest.param(10**400, id='overflow')])
+def test_invalid_limits_rejected_even_without_photos(function, args, name, value):
+    with pytest.raises(ValueError, match=name):
+        function([], *args, **{name: value})
+
+
+@pytest.mark.parametrize('flag', ['--max-km', '--gap-days'])
+@pytest.mark.parametrize('value', ['-0.1', 'nan', 'inf', '-inf', '1e309'])
+def test_invalid_limits_stop_before_scan_or_apply(tmp_path, capsys, monkeypatch, flag, value):
+    proposal = tmp_path / 'proposal.json'
+    proposal.write_text('{"trips": []}')
+    monkeypatch.setattr(takeout, 'scan_folder', lambda folder: pytest.fail('scanned photos'))
+    for mode in (str(tmp_path), '--apply'):
+        with pytest.raises(SystemExit) as error:
+            takeout.main([mode, '--proposal', str(proposal), f'{flag}={value}'])
+        assert error.value.code == 2
+        message = capsys.readouterr().err
+        assert flag in message and 'finite' in message and 'non-negative' in message
+        assert proposal.read_text() == '{"trips": []}'
+
+
+@pytest.mark.parametrize('limits, expected', [
+    ({}, [['a', 'b', 'c', 'd']]),
+    ({'max_km': 0}, [['a', 'b'], ['c', 'd']]),
+    ({'gap_days': 0}, [['a', 'b'], ['c'], ['d']]),
+    ({'max_km': 0.5, 'gap_days': 0.5}, [['a', 'b', 'c'], ['d']]),
+])
+def test_valid_limits_preserve_groups_and_strict_json(tmp_path, monkeypatch, limits, expected):
+    photos = [meta(1, 1, T0, 'a'), meta(1, 1, T0, 'b'),
+              meta(1, 1.003, T0 + timedelta(hours=12), 'c'),
+              meta(1, 1.003, T0 + timedelta(days=5, hours=12), 'd')]
+    groups = takeout.cluster_trips(photos, **limits)
+    assert [[p['path'].name for p in group] for group in groups] == expected
+    proposal = takeout.build_proposal(photos, PLACES, **limits)
+    assert sorted(t['photos'] for t in proposal['trips']) == expected
+
+    monkeypatch.setattr(takeout, 'scan_folder', lambda folder: photos)
+    output = tmp_path / 'proposal.json'
+    flags = [f"--{key.replace('_', '-')}={value}" for key, value in limits.items()]
+    assert takeout.main([str(tmp_path), '--proposal', str(output), *flags]) == 0
+    saved = json.loads(output.read_text(), parse_constant=pytest.fail)
+    assert saved['trips'] == proposal['trips']
+    assert saved['max_km'] == limits.get('max_km', 150)
+    assert saved['gap_days'] == limits.get('gap_days', 5)
+
+
+def test_nonfinite_proposal_does_not_create_output_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(takeout, 'scan_folder', lambda folder: [meta(float('nan'), 1, T0)])
+    output = tmp_path / 'new' / 'proposal.json'
+    with pytest.raises(SystemExit, match='proposal'):
+        takeout.main([str(tmp_path), '--proposal', str(output)])
+    assert not output.parent.exists()
+
+
 # ----------------------------------------------------------- geography
 
 def test_haversine_and_offline_reverse_geocode():
