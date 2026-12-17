@@ -572,7 +572,7 @@ def _pgn_game_headers(pgn_text):
                 tags, in_moves = {}, False
             continue
         blank_lines = 0
-        if not in_comment and line.startswith('%'):
+        if line.startswith('%'):
             continue
         if not in_moves and not in_comment and line.strip().startswith('['):
             # Quotes inside a value are PGN-escaped, so the tag ends at its

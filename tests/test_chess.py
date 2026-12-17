@@ -832,6 +832,47 @@ def test_chess_page_shows_header_values_not_commented_tags(client, monkeypatch):
         assert injected not in page
 
 
+@pytest.mark.parametrize('newline', ['\n', '\r\n'])
+def test_percent_escape_line_inside_multiline_comment_does_not_close_comment(newline):
+    pgn = (
+        '[White "A"]\n'
+        '[Black "B"]\n'
+        '{notes\n'
+        '% }\n'
+        '[White "Fake"]\n'
+        '}\n'
+        '1. e4\n'
+    ).replace('\n', newline)
+
+    games = site.parse_pgn_games(pgn)
+
+    assert len(games) == 1
+    assert games[0]['white'] == 'A'
+    assert games[0]['black'] == 'B'
+
+
+@pytest.mark.parametrize('newline', ['\n', '\r\n'])
+def test_percent_escape_line_inside_multiline_comment_does_not_fabricate_game(newline):
+    pgn = (
+        '[White "A"]\n'
+        '[Black "B"]\n'
+        '[Result "1-0"]\n'
+        '{notes\n'
+        '% }\n'
+        '\n'
+        '\n'
+        '[White "Ghost"]\n'
+        '[Black "Phantom"]\n'
+        '[Result "0-1"]\n'
+        '}\n'
+        '1. e4 1-0\n'
+    ).replace('\n', newline)
+
+    games = site.parse_pgn_games(pgn)
+
+    assert [(g['white'], g['black'], g['result']) for g in games] == [('A', 'B', '1-0')]
+
+
 def test_get_lichess_result():
     assert site.get_lichess_result({'winner': 'white'}) == '1-0'
     assert site.get_lichess_result({'winner': 'black'}) == '0-1'
