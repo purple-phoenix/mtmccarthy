@@ -138,7 +138,7 @@ def test_bloom_filter_keeps_keyboard_focus_across_redraws(offline_page, app_serv
 
     # The demo draws itself on load without pulling focus into it.
     expect(entry).to_be_visible()
-    assert page.evaluate('document.activeElement === document.body')
+    assert page.evaluate("!document.getElementById('bloom-filter-viz').contains(document.activeElement)")
 
     # Enter on an empty box changes nothing and leaves focus where it was.
     entry.focus()
@@ -154,6 +154,7 @@ def test_bloom_filter_keeps_keyboard_focus_across_redraws(offline_page, app_serv
         expect(entry).to_be_focused()
         expect(entry).to_have_value('')
         expect(chips).to_have_count(count)
+        expect(viz.get_by_text('0/32', exact=True)).to_have_count(0)
 
     # Tab to the buttons and use them one after another.
     page.keyboard.type('cat')
