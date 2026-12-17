@@ -19,7 +19,8 @@
   } catch (err) {
     return;
   }
-  var tripsBySlug = {};
+  // No prototype, so fragments such as #constructor are not trips.
+  var tripsBySlug = Object.create(null);
   trips.forEach(function (trip) { tripsBySlug[trip.slug] = trip; });
 
   // ---------------------------------------------------------------- map
@@ -71,7 +72,7 @@
   var gallery = null;   // root overlay element
   var ui = {};          // named child elements
   var current = { trip: null, index: 0 };
-  var lastFocus = null;
+  var opener = null;    // focused before the gallery opened; kept across trip switches
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -165,14 +166,26 @@
     });
   }
 
+  // Hidden controls (the thumbnail strip of a one-photo trip) still match the
+  // selector, so filter on rendered boxes; otherwise the wrap point is a control
+  // Tab can never reach and focus leaves the dialog.
+  function focusableControls() {
+    return Array.prototype.filter.call(gallery.querySelectorAll('button, a[href]'), function (node) {
+      return !node.disabled && node.getClientRects().length > 0;
+    });
+  }
+
   function trapFocus(e) {
-    var focusable = gallery.querySelectorAll('button:not([disabled]), a[href]');
+    var focusable = focusableControls();
     if (!focusable.length) return;
     var first = focusable[0];
     var last = focusable[focusable.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
+    var active = document.activeElement;
+    if (focusable.indexOf(active) === -1) {
+      e.preventDefault(); (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && active === first) {
       e.preventDefault(); last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
+    } else if (!e.shiftKey && active === last) {
       e.preventDefault(); first.focus();
     }
   }
@@ -184,8 +197,14 @@
     ui.img.alt = photo.alt || (trip.name + ' photo ' + (current.index + 1));
     ui.caption.textContent = photo.caption || '';
     ui.counter.textContent = (current.index + 1) + ' / ' + trip.photos.length;
+    var focused = document.activeElement;
     ui.prev.disabled = current.index === 0;
     ui.next.disabled = current.index === trip.photos.length - 1;
+    // A focused button that becomes disabled drops focus to <body>, outside the dialog.
+    if ((focused === ui.prev || focused === ui.next) && focused.disabled) {
+      var other = focused === ui.prev ? ui.next : ui.prev;
+      (other.disabled ? ui.close : other).focus();
+    }
     Array.prototype.forEach.call(ui.thumbs.children, function (btn, i) {
       var active = i === current.index;
       btn.setAttribute('aria-current', active ? 'true' : 'false');
@@ -211,7 +230,7 @@
     var trip = tripsBySlug[slug];
     if (!trip) return;
     if (!gallery) buildGallery();
-    lastFocus = document.activeElement;
+    if (gallery.hidden) opener = document.activeElement;
     current.trip = trip;
     current.index = Math.min(Math.max(index || 0, 0), trip.photos.length - 1);
 
@@ -254,11 +273,19 @@
     if (!gallery || gallery.hidden) return;
     gallery.hidden = true;
     document.body.classList.remove('travel-gallery-open');
+    var slug = current.trip && current.trip.slug;
     current.trip = null;
     if (window.history && history.replaceState) {
       history.replaceState(null, '', location.pathname + location.search);
     }
-    if (lastFocus && lastFocus.focus) lastFocus.focus();
+    // Opened from a direct link (nothing was focused), or the opener has gone:
+    // return to the card of the trip that was showing.
+    var target = opener;
+    if (!target || target === document.body || !target.isConnected || gallery.contains(target)) {
+      target = slug && document.getElementById('trip-' + slug);
+    }
+    opener = null;
+    if (target && target.focus) target.focus();
   }
 
   // Trip cards: open the gallery instead of jumping to the anchor.
@@ -274,7 +301,12 @@
 
   // Deep link: /travel#<slug> opens that trip; hash changes while open follow suit.
   function openFromHash() {
-    var slug = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+    var slug;
+    try {
+      slug = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+    } catch (err) {
+      return; // malformed percent-encoding: not a trip
+    }
     if (slug && tripsBySlug[slug]) {
       openGallery(slug, 0, false);
       if (map && markers[slug]) map.panTo(markers[slug].getLatLng());
