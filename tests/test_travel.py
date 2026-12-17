@@ -200,14 +200,100 @@ def test_add_trip_does_not_upscale_small_photos(repo, tmp_path):
     assert 'date_end' not in trips[0]
 
 
-def test_add_trip_applies_exif_orientation(repo, tmp_path):
-    # Orientation 6 = rotate 90° CW, so a 3000x2000 landscape file is really a portrait photo.
-    src = make_photo(tmp_path / 'rotated.jpg', size=(3000, 2000), orientation=6)
+# The upright photo a viewer should see: a landscape frame split into four
+# solid quadrants, one colour per corner, so any rotation or mirror moves a
+# colour to a different corner. Solid quadrants survive resizing and JPEG/WebP
+# compression, which is what CORNER_TOLERANCE allows for.
+UPRIGHT_SIZE = (2000, 1200)
+CORNER_COLORS = {
+    'TL': (220, 30, 30),
+    'TR': (30, 200, 30),
+    'BL': (30, 30, 220),
+    'BR': (230, 220, 30),
+}
+CORNER_TOLERANCE = 40
+
+# Which upright corner each stored corner holds, written out from the EXIF
+# definition of tag 0x0112 (where the stored 0th row and 0th column sit in the
+# upright view) rather than computed with Pillow, so the expected result does
+# not come from the code under test. Keys are stored corners.
+STORED_CORNERS = {
+    1: {'TL': 'TL', 'TR': 'TR', 'BL': 'BL', 'BR': 'BR'},  # as stored
+    2: {'TL': 'TR', 'TR': 'TL', 'BL': 'BR', 'BR': 'BL'},  # mirrored left-right
+    3: {'TL': 'BR', 'TR': 'BL', 'BL': 'TR', 'BR': 'TL'},  # rotated 180
+    4: {'TL': 'BL', 'TR': 'BR', 'BL': 'TL', 'BR': 'TR'},  # mirrored top-bottom
+    5: {'TL': 'TL', 'TR': 'BL', 'BL': 'TR', 'BR': 'BR'},  # row 0 = left side, col 0 = top
+    6: {'TL': 'TR', 'TR': 'BR', 'BL': 'TL', 'BR': 'BL'},  # row 0 = right side, col 0 = top
+    7: {'TL': 'BR', 'TR': 'TR', 'BL': 'BL', 'BR': 'TL'},  # row 0 = right side, col 0 = bottom
+    8: {'TL': 'BL', 'TR': 'TL', 'BL': 'BR', 'BR': 'TR'},  # row 0 = left side, col 0 = bottom
+}
+
+
+def make_oriented_photo(path, orientation):
+    """Save a camera-style JPEG whose pixels show the upright quadrants once tag 0x0112 is applied."""
+    width, height = UPRIGHT_SIZE
+    if orientation >= 5:  # these four store the frame on its side
+        width, height = height, width
+    img = Image.new('RGB', (width, height))
+    half_w, half_h = width // 2, height // 2
+    boxes = {
+        'TL': (0, 0, half_w, half_h),
+        'TR': (half_w, 0, width, half_h),
+        'BL': (0, half_h, half_w, height),
+        'BR': (half_w, half_h, width, height),
+    }
+    for stored, upright in STORED_CORNERS[orientation].items():
+        img.paste(CORNER_COLORS[upright], boxes[stored])
+    exif = Image.Exif()
+    exif[0x010F] = 'TestCam'
+    exif[0x0110] = 'Model X'
+    exif[0x0112] = orientation
+    img.save(path, 'JPEG', quality=90, exif=exif.tobytes())
+    return path
+
+
+def corner_colors(img):
+    """The colour at the centre of each quadrant, keyed by corner."""
+    rgb = img.convert('RGB')
+    width, height = rgb.size
+    left, right = width // 4, width * 3 // 4
+    top, bottom = height // 4, height * 3 // 4
+    return {
+        'TL': rgb.getpixel((left, top)),
+        'TR': rgb.getpixel((right, top)),
+        'BL': rgb.getpixel((left, bottom)),
+        'BR': rgb.getpixel((right, bottom)),
+    }
+
+
+def assert_upright(img, label):
+    for corner, actual in corner_colors(img).items():
+        expected = CORNER_COLORS[corner]
+        assert all(abs(a - e) <= CORNER_TOLERANCE for a, e in zip(actual, expected)), (
+            f'{label} {corner} is {actual}, expected about {expected}')
+
+
+@pytest.mark.parametrize('orientation', range(1, 9))
+def test_add_trip_applies_every_exif_orientation(repo, tmp_path, orientation):
+    src = make_oriented_photo(tmp_path / f'orient-{orientation}.jpg', orientation)
+    with Image.open(src) as stored:
+        assert stored.getexif()[0x0112] == orientation  # the fixture really carries the tag
     trips = run(repo, '--slug', 'rot', '--name', 'Rot', '--country', 'X', '--lat', '1', '--lng', '2',
                 '--start', '2024-01-01', '--summary', 's', photos=[src])
-    with Image.open(repo / 'static' / trips[0]['photos'][0]['src']) as out:
-        assert out.size == (1067, 1600)
-        assert 0x0112 not in out.getexif()
+    (photo,) = trips[0]['photos']
+    full = repo / 'static' / photo['src']
+    thumb = repo / 'static' / photo['thumb']
+
+    # Upright 2000x1200: the gallery copy is capped at 1600 on the long edge,
+    # and the thumbnail is 400 wide with the same upright aspect.
+    for path, size, label in ((full, (1600, 960), 'gallery'), (thumb, (400, 240), 'thumbnail')):
+        with Image.open(path) as out:
+            assert out.format == 'WEBP'
+            assert out.size == size, f'orientation {orientation} {label} size'
+            assert_upright(out, f'orientation {orientation} {label}')
+            assert dict(out.getexif()) == {}, f'orientation {orientation} {label} kept EXIF tags'
+            assert 'exif' not in out.info and 'xmp' not in out.info
+        assert b'TestCam' not in path.read_bytes()
 
 
 def test_add_trip_uses_exif_gps_and_dates_when_flags_omitted(repo, tmp_path):
