@@ -181,15 +181,17 @@ def test_switching_trips_by_hash_keeps_original_opener(offline_page, app_server)
     assert errors == []
 
 
-def test_marker_opener_gets_focus_back(offline_page, app_server):
+def test_marker_opener_gets_focus_back_after_trip_switch(offline_page, app_server):
     page, errors = offline_page
     open_travel(page, app_server, photos=3)
-    marker = page.locator('.leaflet-marker-icon').first
+    marker = page.locator('.leaflet-marker-icon[alt^="Boston"]')
     marker.focus()
     page.keyboard.press('Enter')
-    assert page.locator('.travel-gallery').is_visible()
+    assert 'Boston' in page.locator('#travel-gallery-title').inner_text()
+    page.evaluate("location.hash = '#lisbon-2025'")
+    page.wait_for_function("document.getElementById('travel-gallery-title').textContent.includes('Lisbon')")
     page.keyboard.press('Escape')
-    assert page.evaluate("document.activeElement.classList.contains('leaflet-marker-icon')")
+    assert page.evaluate("document.activeElement.getAttribute('alt')").startswith('Boston')
     assert errors == []
 
 
