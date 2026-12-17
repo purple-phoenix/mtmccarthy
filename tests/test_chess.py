@@ -745,6 +745,55 @@ def test_parse_pgn_games_ignores_braces_on_escape_lines():
     assert [game['white'] for game in site.parse_pgn_games(archive)] == ['first', 'second']
 
 
+FAKE_TAGS = '[White "Fake"]\n[Result "0-1"]\n[UTCDate "2099.01.01"]'
+
+
+@pytest.mark.parametrize('newline', ['\n', '\r\n'], ids=['lf', 'crlf'])
+@pytest.mark.parametrize('bom_at', ['file', 'every-game'])
+def test_parse_pgn_games_ignores_a_byte_order_mark(newline, bom_at):
+    games = [header_game('first'), header_game('second')]
+    if bom_at == 'every-game':
+        games = ['\ufeff' + game for game in games]
+    archive = '\ufeff' + '\n\n\n'.join(games) if bom_at == 'file' else '\n\n\n'.join(games)
+
+    parsed = site.parse_pgn_games(archive.replace('\n', newline))
+
+    assert parsed == site.parse_pgn_games('\n\n\n'.join([header_game('first'), header_game('second')]))
+    assert [game['white'] for game in parsed] == ['first', 'second']
+
+
+@pytest.mark.parametrize('newline', ['\n', '\r\n'], ids=['lf', 'crlf'])
+@pytest.mark.parametrize('moves', [
+    '{note} 1. e4\n' + FAKE_TAGS + '\ne5 1-0',
+    '{line1\nline2} 1. e4\n' + FAKE_TAGS + '\ne5 1-0',
+    '{a} {b} 1. e4\n' + FAKE_TAGS + '\ne5 1-0',
+    '{note}\n1. e4\n' + FAKE_TAGS + '\ne5 1-0',
+    '{a} {b\nc} 1. e4 ; a { line comment\n' + FAKE_TAGS + '\ne5 1-0',
+    '{a {nested} 1. e4\n' + FAKE_TAGS + '\ne5 1-0',
+], ids=['single-line', 'multiline', 'two-comments', 'comment-only-line', 'mixed-comments', 'nested-brace'])
+def test_parse_pgn_games_starts_moves_right_after_a_comment(moves, newline):
+    archive = '\n\n\n'.join([header_game('first', moves), header_game('second')])
+
+    games = site.parse_pgn_games(archive.replace('\n', newline))
+
+    assert [(game['white'], game['result'], game['date']) for game in games] == [
+        ('first', '1-0', '2024.03.12'), ('second', '1-0', '2024.03.12')]
+
+
+def test_parse_pgn_games_comment_only_line_keeps_reading_tags():
+    first = header_game('first').replace('[Black "rival"]', '{note}\n[Black "rival"]')
+    archive = '\n\n\n'.join([first, header_game('second')])
+
+    assert site.parse_pgn_games(archive) == site.parse_pgn_games(
+        '\n\n\n'.join([header_game('first'), header_game('second')]))
+
+
+def test_parse_pgn_games_survives_an_unclosed_comment():
+    games = site.parse_pgn_games(header_game('first', '{never closed\n' + FAKE_TAGS + '\n1. e4 1-0'))
+
+    assert [(game['white'], game['result']) for game in games] == [('first', '1-0')]
+
+
 @pytest.mark.parametrize('newline', ['\n', '\r\n'], ids=['lf', 'crlf'])
 def test_parse_pgn_games_keeps_header_only_games_and_separators(newline):
     archive = (pgn_game('a').split('\n\n')[0] + '\n\n\n\n' + pgn_game('b') + '\n\n\n'
