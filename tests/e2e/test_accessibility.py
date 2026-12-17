@@ -798,13 +798,23 @@ def test_exam_stepper_pointer_clicks_and_external_focus(audit_page):
     assert page.evaluate('() => document.activeElement.matches(":focus-visible")') is False
 
 
-def _hold_key(page, key, repeats=4):
+def _hold_key(page, key, repeats=4, before_release=None):
     # A second keyboard.down() of a key that is still down is sent with
     # event.repeat set, the way a held physical key auto-repeats.
     page.keyboard.down(key)
     for _ in range(repeats):
         page.keyboard.down(key)
+    if before_release:
+        before_release()
     page.keyboard.up(key)
+
+
+COUNT_RESET_CLICKS_JS = """() => {
+    window.__resetClicks = 0;
+    document.querySelector('#exam-scheduling-viz').addEventListener('click', (e) => {
+        if (e.target.textContent === '↺ Reset') window.__resetClicks++;
+    }, true);
+}"""
 
 
 def _open_exam_stepper(page):
@@ -831,6 +841,7 @@ def _expect_completed_with_reset_focused(viz, step, run_all, reset):
 def test_exam_stepper_held_enter_on_completion_does_not_reset(audit_page, control):
     page = audit_page
     viz, step, run_all, reset = _open_exam_stepper(page)
+    page.evaluate(COUNT_RESET_CLICKS_JS)
 
     if control == 'step':
         step.focus()
@@ -846,10 +857,12 @@ def test_exam_stepper_held_enter_on_completion_does_not_reset(audit_page, contro
     # auto-repeated keydowns that follow must not activate Reset.
     _hold_key(page, 'Enter')
     _expect_completed_with_reset_focused(viz, step, run_all, reset)
+    assert page.evaluate('window.__resetClicks') == 0
 
     # A fresh press after release resets exactly once and keeps focus on Reset.
     page.keyboard.press('Enter')
     expect(viz.get_by_text('Flow: 0 / Target: 8')).to_be_visible()
+    assert page.evaluate('window.__resetClicks') == 1
     expect(viz.get_by_text('Click Step to find the first BFS augmenting path.', exact=True)).to_be_visible()
     expect(step).to_be_enabled()
     expect(reset).to_be_focused(timeout=1000)
@@ -860,6 +873,7 @@ def test_exam_stepper_held_enter_on_completion_does_not_reset(audit_page, contro
     expect(run_all).to_be_focused(timeout=1000)
     _hold_key(page, 'Enter')
     _expect_completed_with_reset_focused(viz, step, run_all, reset)
+    assert page.evaluate('window.__resetClicks') == 1
 
 
 def test_exam_stepper_held_enter_on_step_advances_once(audit_page):
@@ -881,15 +895,23 @@ def test_exam_stepper_held_enter_on_step_advances_once(audit_page):
 def test_exam_stepper_held_space_and_pointer_still_activate_once(audit_page):
     page = audit_page
     viz, step, run_all, reset = _open_exam_stepper(page)
+    page.evaluate(COUNT_RESET_CLICKS_JS)
 
-    # Space activates on keyup, so a held Space completes Run All once on release.
+    def expect_not_yet_run():
+        expect(viz.get_by_text('Flow: 0 / Target: 8')).to_be_visible()
+        expect(run_all).to_be_focused(timeout=1000)
+
+    # Space activates on keyup, so a held Space does nothing until release,
+    # then completes Run All once.
     run_all.focus()
-    _hold_key(page, 'Space')
+    _hold_key(page, 'Space', before_release=expect_not_yet_run)
     _expect_completed_with_reset_focused(viz, step, run_all, reset)
+    assert page.evaluate('window.__resetClicks') == 0
 
     _hold_key(page, 'Space')
     expect(viz.get_by_text('Flow: 0 / Target: 8')).to_be_visible()
     expect(reset).to_be_focused(timeout=1000)
+    assert page.evaluate('window.__resetClicks') == 1
 
     # Pointer clicks carry no repeat flag and keep working after keyboard use.
     step.click()
