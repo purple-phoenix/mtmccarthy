@@ -724,6 +724,28 @@ def test_parse_pgn_games_ignores_braces_inside_semicolon_comments():
 
 
 @pytest.mark.parametrize('newline', ['\n', '\r\n'], ids=['lf', 'crlf'])
+@pytest.mark.parametrize('extra_header', [
+    '; a line comment among the tags',
+    '% an escape line among the tags',
+    '[Result "1-0"] {a comment after a tag\n' + COMMENTED_TAGS + '\n}',
+    '{a comment between tags\n\n\n' + COMMENTED_TAGS + '\n}',
+], ids=['semicolon', 'escape', 'after-tag', 'between-tags'])
+def test_parse_pgn_games_keeps_reading_the_header_past_comments(extra_header, newline):
+    first = header_game('first').replace('[Black "rival"]', extra_header + '\n[Black "rival"]')
+    archive = '\n\n\n'.join([first, header_game('second')])
+
+    games = site.parse_pgn_games(archive.replace('\n', newline))
+
+    assert games == site.parse_pgn_games('\n\n\n'.join([header_game('first'), header_game('second')]))
+
+
+def test_parse_pgn_games_ignores_braces_on_escape_lines():
+    archive = '\n\n\n'.join([header_game('first', '1. e4\n% { not a comment\ne5 1-0'), header_game('second')])
+
+    assert [game['white'] for game in site.parse_pgn_games(archive)] == ['first', 'second']
+
+
+@pytest.mark.parametrize('newline', ['\n', '\r\n'], ids=['lf', 'crlf'])
 def test_parse_pgn_games_keeps_header_only_games_and_separators(newline):
     archive = (pgn_game('a').split('\n\n')[0] + '\n\n\n\n' + pgn_game('b') + '\n\n\n'
                + '[White "no-black"]\n\n1. e4 1-0\n\n\n' + pgn_game('c').split('\n\n')[0] + '\n')
