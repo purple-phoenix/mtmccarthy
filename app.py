@@ -529,19 +529,75 @@ def _valid_pgn_date(value):
 def _valid_pgn_time(value):
     return _valid_pgn_value(value, r'[0-9]{2}:[0-9]{2}:[0-9]{2}', '%H:%M:%S')
 
+def _pgn_scan_line(line, in_comment):
+    """Scan one PGN line, starting inside a {...} comment if in_comment.
+
+    Return whether a {...} comment is still open at the end of the line, and
+    whether the line holds anything outside comments (that is, movetext).
+    """
+    i, movetext = 0, False
+    while i < len(line):
+        if in_comment:
+            end = line.find('}', i)
+            if end < 0:
+                return True, movetext
+            in_comment, i = False, end + 1
+        elif line[i] == ';':
+            # A ; comment runs to the end of the line, so a { inside it opens nothing.
+            return False, movetext
+        elif line[i] == '{':
+            in_comment, i = True, i + 1
+        else:
+            movetext = movetext or not line[i].isspace()
+            i += 1
+    return in_comment, movetext
+
+def _pgn_game_headers(pgn_text):
+    """Return each game's header tags from a PGN archive, in order."""
+    # Tags count only before a game's first move. Movetext, and above all a
+    # {...} comment spanning lines, can hold tag-shaped lines and blank lines;
+    # neither may set a tag or end the game. Games end at three newlines in a
+    # row outside a comment, the separator Chess.com archives use. Comments
+    # and % escape lines may also sit among the tags without ending the header.
+    headers = []
+    tags, in_moves, in_comment, blank_lines = {}, False, False, 0
+    # A byte order mark may open the file or a game; it is not part of any tag.
+    for line in pgn_text.replace('\r\n', '\n').split('\n'):
+        if not in_comment:
+            line = line.lstrip('\ufeff')
+        if line == '' and not in_comment:
+            blank_lines += 1
+            if blank_lines == 2:
+                headers.append(tags)
+                tags, in_moves = {}, False
+            continue
+        blank_lines = 0
+        if line.startswith('%'):
+            continue
+        if not in_moves and not in_comment and line.strip().startswith('['):
+            # Quotes inside a value are PGN-escaped, so the tag ends at its
+            # first unescaped "]; whatever follows on the line may open a
+            # comment, or start the moves.
+            stripped = line.strip()
+            match = re.match(r'\[(\w+) "((?:[^"\\]|\\.)*)"\]', stripped)
+            rest = stripped[match.end():] if match else ''
+            match = match or re.fullmatch(r'\[(\w+) "(.*)"\]', stripped)
+            if match:
+                tags[match[1]] = match[2]
+            in_comment, movetext = _pgn_scan_line(rest, False)
+        else:
+            # Anything outside a comment, even right after a closing }, is the
+            # first move: from then on no line can set a tag.
+            in_comment, movetext = _pgn_scan_line(line, in_comment)
+        in_moves = in_moves or movetext
+    headers.append(tags)
+    return headers
+
 def parse_pgn_games(pgn_text):
     """Parse game metadata from a Chess.com PGN archive."""
     games = []
-    game_blocks = pgn_text.replace('\r\n', '\n').split('\n\n\n')
 
-    for block in game_blocks:
-        tags = {}
-        for line in block.splitlines():
-            match = re.fullmatch(r'\[(\w+) "(.*)"\]', line.strip())
-            if match:
-                key, value = match.groups()
-                tags[key] = value
-
+    for tags in _pgn_game_headers(pgn_text):
         if 'White' not in tags or 'Black' not in tags:
             continue
 
