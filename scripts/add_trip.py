@@ -46,13 +46,23 @@ does not coordinate with manual edits to content/travel.json.
 
 --lat/--lng default to the first photo's EXIF GPS; --start defaults to the
 earliest EXIF capture date and --end to the latest (omitted when equal).
-Captions default to blank; edit content/travel.json afterwards to add them.
+Captions and alt text default to blank; edit content/travel.json afterwards
+to add them. When re-running for a saved trip that is not a sample, a photo
+keeps its alt text and caption if its full-size picture comes out byte for
+byte identical and occurs exactly once in both the old and new galleries;
+the script prints how many described photos did not keep theirs (removed,
+changed, or duplicated photos, or a Pillow upgrade that changes the output).
+The trip's own summary, album link and end date are not kept: they are set
+from this run, so an omitted --album-url clears the link and an omitted --end
+falls back to the latest EXIF capture date (no end date if that is missing or
+the same day as the start).
 Run the test suite (pytest -m "not e2e") to confirm every referenced file exists.
 """
 from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+import hashlib
 import json
 import math
 import os
@@ -88,6 +98,7 @@ REQUIRED_MANIFEST_FIELDS = (
 
 _PROCESS_LOCKS_GUARD = threading.Lock()
 _PROCESS_LOCKS: dict[Path, threading.Lock] = {}
+_HELD_LOCKS = threading.local()
 
 EXIF_IFD = 0x8769
 GPS_IFD = 0x8825
@@ -249,15 +260,26 @@ def _root_write_lock(root: Path):
     if fcntl is None:
         raise RuntimeError('cross-process locking requires fcntl; refusing write without lock')
     root.mkdir(parents=True, exist_ok=True)
+    root = root.resolve()
+    held = getattr(_HELD_LOCKS, 'roots', None)
+    if held is None:
+        held = _HELD_LOCKS.roots = set()
+    if root in held:
+        # import_takeout --apply holds the lock across a whole batch and calls
+        # main() inside it; flock on a second descriptor would deadlock.
+        yield
+        return
     with _get_thread_lock(root):
         # Locking the root directory descriptor avoids leaving untracked lock files in the repo.
         flags = os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0)
         fd = os.open(str(root), flags)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
+            held.add(root)
             try:
                 yield
             finally:
+                held.discard(root)
                 fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
@@ -311,6 +333,60 @@ def _write_manifest_temp(travel_file: Path, payload: str) -> Path:
         _unlink_if_exists(tmp_path)
         raise
     return tmp_path
+
+
+PHOTO_TEXT_FIELDS = ('alt', 'caption')
+
+
+def _file_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def carry_photo_text(previous: dict | None, entries: list, stage_dir: Path,
+                     static_root: Path) -> tuple[int, int]:
+    """Copy alt/caption from the trip being replaced onto identical new photos.
+
+    A photo's text moves only when its full-size file occurs exactly once in
+    the old gallery and exactly once in the new one, so duplicates never get
+    another photo's text. Samples pass nothing on, and so does a gallery with
+    an old picture that cannot be read, since that picture could be a twin of
+    one that looks unique. Must run before the gallery
+    swap, while the old files are still in place. Returns (photos given text,
+    old photos whose text was not carried over).
+    """
+    if not previous or previous.get('sample'):
+        return 0, 0
+    old_by_digest: dict[str, list] = {}
+    described = []
+    unreadable = False
+    for photo in previous.get('photos', []):
+        if any(photo.get(key) for key in PHOTO_TEXT_FIELDS):
+            described.append(photo)
+        try:
+            digest = _file_digest(static_root / photo['src'])
+        except OSError:
+            unreadable = True
+            continue
+        old_by_digest.setdefault(digest, []).append(photo)
+    if unreadable:
+        return 0, len(described)
+    new_by_digest: dict[str, list] = {}
+    for entry in entries:
+        digest = _file_digest(stage_dir / Path(entry['src']).name)
+        new_by_digest.setdefault(digest, []).append(entry)
+
+    carried = set()
+    for digest, new_photos in new_by_digest.items():
+        old_photos = old_by_digest.get(digest, [])
+        if len(new_photos) != 1 or len(old_photos) != 1:
+            continue
+        old = old_photos[0]
+        if not any(old.get(key) for key in PHOTO_TEXT_FIELDS):
+            continue
+        for key in PHOTO_TEXT_FIELDS:
+            new_photos[0][key] = old.get(key) or ''
+        carried.add(id(old))
+    return len(carried), sum(1 for photo in described if id(photo) not in carried)
 
 
 def merge_trip(trips: list, trip: dict) -> list:
@@ -416,6 +492,8 @@ def main(argv=None) -> int:
             for entry in entries:
                 entry['src'] = (rel_dest / Path(entry['src']).name).as_posix()
                 entry['thumb'] = (rel_dest / Path(entry['thumb']).name).as_posix()
+            previous = next((t for t in existing if t['slug'] == args.slug), None)
+            kept_text, lost_text = carry_photo_text(previous, entries, stage_dir, root / 'static')
 
             trip = {
                 'slug': args.slug,
@@ -472,6 +550,11 @@ def main(argv=None) -> int:
 
     print(f"Wrote {len(entries)} photo(s) to {dest_dir.relative_to(root)} and "
           f"updated {travel_file.relative_to(root)} ({args.slug}).")
+    if previous is not None and not previous.get('sample'):
+        print(f'Kept the alt text and caption of {kept_text} photo(s); '
+              f'{lost_text} described photo(s) were not carried over, because they were '
+              'removed, changed, or appear more than once. Re-add that text in '
+              f'{travel_file.relative_to(root)} if needed.')
     return 0
 
 

@@ -28,7 +28,14 @@ Step by step:
      Edit names, summaries, slugs, or delete trips you don't want, then:
   5. --apply reads the proposal and calls add_trip for each trip, which resizes
      the photos, strips metadata, and updates content/travel.json. Sample trips
-     with a matching slug are replaced.
+     with a matching slug are replaced, and so is a saved trip whose dates
+     overlap the proposed one (importing the same trip again). Before anything
+     is written, --apply stops if a proposed slug belongs to a saved trip whose
+     dates do not overlap (a second visit to the same place that year) or is
+     proposed twice; rename the slug in the proposal and run --apply again.
+     Replacing a trip sets its summary, album link and end date from the
+     proposal (an empty end date falls back to the photos' EXIF dates), so
+     edit the "TODO" summary first.
 
 Options: --proposal PATH (default content/travel-proposal.json), --root PATH
 (repo root for --apply), --max-km (default 150), --gap-days (default 5).
@@ -242,21 +249,66 @@ def _display_path(path: Path, base: Path | None) -> str:
 
 # ------------------------------------------------------------------ apply
 
+def _date_range(trip: dict, flag: str) -> tuple:
+    start = add_trip._iso(trip['date_start'], f'{flag} date_start')
+    end = add_trip._iso(trip['date_end'], f'{flag} date_end') if trip.get('date_end') else start
+    return start, end
+
+
+def _span(start: str, end: str) -> str:
+    return start if start == end else f'{start} to {end}'
+
+
+def check_slug_clashes(proposal: dict, root: Path) -> None:
+    """Refuse the whole proposal if applying it would replace a different trip.
+
+    add_trip replaces whatever trip has the same slug, so a second visit to the
+    same city in the same year would overwrite the first. Re-importing the same
+    trip (overlapping dates) and replacing a sample stay allowed.
+    """
+    saved = {trip['slug']: trip
+             for trip in add_trip._read_manifest(root / 'content' / 'travel.json')}
+    problems = []
+    seen = {}
+    for trip in proposal.get('trips', []):
+        slug = trip['slug']
+        start, end = _date_range(trip, f"proposed trip '{slug}'")
+        if slug in seen:
+            problems.append(f"'{slug}' is proposed twice ({_span(*seen[slug])} and "
+                            f"{_span(start, end)}); give one of them a new slug.")
+            continue
+        seen[slug] = (start, end)
+        existing = saved.get(slug)
+        if existing is None or existing.get('sample'):
+            continue
+        old_start, old_end = _date_range(existing, f"saved trip '{slug}'")
+        if start > old_end or old_start > end:
+            problems.append(f"'{slug}' is already a saved trip ({_span(old_start, old_end)}) "
+                            f"and the proposed trip ({_span(start, end)}) does not overlap it; "
+                            f"give the proposed trip a new slug.")
+    if problems:
+        raise SystemExit('Nothing was imported:\n  ' + '\n  '.join(problems))
+
+
 def apply_proposal(proposal: dict, root: Path) -> int:
     """Run add_trip for every proposed trip; returns the number ingested."""
-    base = Path(proposal.get('base_folder') or '.')
-    count = 0
-    for trip in proposal.get('trips', []):
-        photos = [str(base / p) if not Path(p).is_absolute() else p for p in trip['photos']]
-        argv = ['--root', str(root), '--slug', trip['slug'], '--name', trip['name'],
-                '--country', trip['country'], '--lat', str(trip['lat']), '--lng', str(trip['lng']),
-                '--start', trip['date_start'], '--summary', trip['summary']]
-        if trip.get('date_end'):
-            argv += ['--end', trip['date_end']]
-        if trip.get('album_url'):
-            argv += ['--album-url', trip['album_url']]
-        add_trip.main(argv + photos)
-        count += 1
+    # One lock for the check and every write, so a concurrent import cannot
+    # save a clashing trip between the check and add_trip.
+    with add_trip._root_write_lock(root):
+        check_slug_clashes(proposal, root)
+        base = Path(proposal.get('base_folder') or '.')
+        count = 0
+        for trip in proposal.get('trips', []):
+            photos = [str(base / p) if not Path(p).is_absolute() else p for p in trip['photos']]
+            argv = ['--root', str(root), '--slug', trip['slug'], '--name', trip['name'],
+                    '--country', trip['country'], '--lat', str(trip['lat']), '--lng', str(trip['lng']),
+                    '--start', trip['date_start'], '--summary', trip['summary']]
+            if trip.get('date_end'):
+                argv += ['--end', trip['date_end']]
+            if trip.get('album_url'):
+                argv += ['--album-url', trip['album_url']]
+            add_trip.main(argv + photos)
+            count += 1
     return count
 
 
