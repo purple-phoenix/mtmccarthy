@@ -109,6 +109,103 @@ def test_build_proposal_names_trips_and_dedupes_slugs(tmp_path):
     assert proposal['trips'][0]['date_end'] is None
     assert proposal['skipped'] == ['nogps.jpg']
 
+# -------------------------------------------------- apply: slug clashes
+
+def _photos(folder, prefix, colors):
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for i, color in enumerate(colors):
+        path = folder / f'{prefix}_{i}.jpg'
+        Image.new('RGB', (64, 48), color).save(path)
+        paths.append(path.name)
+    return paths
+
+
+def _proposed(slug, start, end, photos, name='Lisbon'):
+    return {'slug': slug, 'name': name, 'country': 'Portugal', 'lat': 38.72, 'lng': -9.14,
+            'date_start': start, 'date_end': end, 'summary': f'{name} {start}.', 'photos': photos}
+
+
+def _empty_repo(tmp_path):
+    repo = tmp_path / 'repo'
+    (repo / 'static' / 'images' / 'travel').mkdir(parents=True)
+    (repo / 'content').mkdir()
+    return repo
+
+
+def _repo_bytes(repo):
+    return {p.relative_to(repo).as_posix(): p.read_bytes()
+            for p in sorted(repo.rglob('*')) if p.is_file()}
+
+
+def _apply(repo, export, *trips):
+    return takeout.apply_proposal({'base_folder': str(export), 'trips': list(trips)}, repo)
+
+
+def test_apply_refuses_a_second_visit_that_would_replace_the_first(tmp_path):
+    export, repo = tmp_path / 'export', _empty_repo(tmp_path)
+    may = _photos(export, 'may', [(200, 30, 30), (30, 200, 30), (30, 30, 200)])
+    september = _photos(export, 'sep', [(200, 200, 30), (30, 200, 200)])
+    assert _apply(repo, export, _proposed('lisbon-2025', '2025-05-10', '2025-05-14', may)) == 1
+    before = _repo_bytes(repo)
+
+    with pytest.raises(SystemExit) as refused:
+        _apply(repo, export, _proposed('lisbon-2025', '2025-09-02', '2025-09-05', september))
+
+    message = str(refused.value)
+    assert '2025-05-10 to 2025-05-14' in message and '2025-09-02 to 2025-09-05' in message
+    assert 'new slug' in message
+    assert _repo_bytes(repo) == before
+
+
+def test_apply_clash_in_a_later_trip_stops_the_earlier_ones(tmp_path):
+    export, repo = tmp_path / 'export', _empty_repo(tmp_path)
+    may = _photos(export, 'may', [(200, 30, 30)])
+    porto = _photos(export, 'porto', [(90, 90, 90)])
+    september = _photos(export, 'sep', [(200, 200, 30)])
+    _apply(repo, export, _proposed('lisbon-2025', '2025-05-10', None, may))
+    before = _repo_bytes(repo)
+
+    with pytest.raises(SystemExit, match="'lisbon-2025' is already a saved trip"):
+        _apply(repo, export,
+               _proposed('porto-2025', '2025-10-01', None, porto, name='Porto'),
+               _proposed('lisbon-2025', '2025-09-02', None, september))
+
+    assert _repo_bytes(repo) == before
+    assert not (repo / 'static' / 'images' / 'travel' / 'porto-2025').exists()
+
+
+def test_apply_refuses_the_same_slug_twice_in_one_proposal(tmp_path):
+    export, repo = tmp_path / 'export', _empty_repo(tmp_path)
+    may = _photos(export, 'may', [(200, 30, 30)])
+    september = _photos(export, 'sep', [(200, 200, 30)])
+
+    with pytest.raises(SystemExit, match="'lisbon-2025' is proposed twice"):
+        _apply(repo, export, _proposed('lisbon-2025', '2025-05-10', None, may),
+               _proposed('lisbon-2025', '2025-09-02', None, september))
+
+    assert _repo_bytes(repo) == {}
+
+
+def test_apply_still_reimports_the_same_trip_and_replaces_samples(tmp_path):
+    export, repo = tmp_path / 'export', _empty_repo(tmp_path)
+    may = _photos(export, 'may', [(200, 30, 30), (30, 200, 30)])
+    (repo / 'content' / 'travel.json').write_text(json.dumps([{
+        'slug': 'porto-2025', 'name': 'Porto', 'country': 'Portugal', 'lat': 41.15, 'lng': -8.61,
+        'date_start': '2019-01-01', 'summary': 'Sample', 'sample': True,
+        'photos': [{'src': 'images/travel/porto-2025/01.webp'}]}]))
+    porto = _photos(export, 'porto', [(90, 90, 90)])
+
+    assert _apply(repo, export, _proposed('lisbon-2025', '2025-05-10', '2025-05-14', may),
+                  _proposed('porto-2025', '2025-10-01', None, porto, name='Porto')) == 2
+    # Same visit again, with dates that only partly overlap the saved ones.
+    assert _apply(repo, export, _proposed('lisbon-2025', '2025-05-14', '2025-05-16', may[:1])) == 1
+
+    trips = {t['slug']: t for t in json.loads((repo / 'content' / 'travel.json').read_text())}
+    assert trips['lisbon-2025']['date_start'] == '2025-05-14'
+    assert len(trips['lisbon-2025']['photos']) == 1
+    assert 'sample' not in trips['porto-2025']
+
 
 # ------------------------------------------------------------- sidecars
 
