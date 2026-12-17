@@ -452,6 +452,15 @@
         render(false, nextFocus);
       };
 
+      // A held Enter auto-repeats keydown, and each repeat clicks whichever
+      // button has focus. Completion hands focus to Reset, so the repeats
+      // would wipe the finished flow before the key is released. Space only
+      // activates on keyup and pointer clicks never repeat, so only Enter
+      // repeats are cancelled.
+      btnRow.addEventListener('keydown', (e) => {
+        if (e.repeat && e.key === 'Enter') e.preventDefault();
+      });
+
       btnRow.appendChild(stepBtn);
       btnRow.appendChild(runBtn);
       btnRow.appendChild(resetBtn);
