@@ -110,7 +110,11 @@
     return p.wasSet ? 'hit' : 'miss'; // query: green if set, red if zero
   }
 
-  function render(container) {
+  // Each action rebuilds the whole panel, which destroys the control that had
+  // focus. `focusKey` names the control the action came from so the rebuilt
+  // copy can take focus back; the first draw passes none, so loading the page
+  // never moves focus into the demo.
+  function render(container, focusKey) {
     container.innerHTML = '';
 
     const panel = document.createElement('div');
@@ -138,23 +142,23 @@
     const insertBtn = mkBtn('+ Insert', '#6164f1', '#4f46e5');
     const queryBtn  = mkBtn('? Query', '#1c6ef5', '#2563eb');
 
-    const doInsert = () => {
+    const doInsert = (from) => {
       const v = normalize(input.value);
       if (!v) return;
       insertItem(v);
       input.value = '';
-      render(container);
+      render(container, from);
     };
     const doQuery = () => {
       const v = normalize(input.value);
       if (!v) return;
       queryItem(v);
-      render(container);
+      render(container, 'query');
     };
 
-    insertBtn.onclick = doInsert;
+    insertBtn.onclick = () => doInsert('insert');
     queryBtn.onclick = doQuery;
-    input.onkeydown = (e) => { if (e.key === 'Enter') doInsert(); };
+    input.onkeydown = (e) => { if (e.key === 'Enter') doInsert('input'); };
 
     controls.appendChild(input);
     controls.appendChild(insertBtn);
@@ -267,7 +271,7 @@
     seedBtn.onclick = () => {
       ['cat', 'dog', 'bird', 'fish', 'mouse', 'horse', 'sheep'].forEach(insertItem);
       last = null;
-      render(container);
+      render(container, 'seed');
     };
     fpBtn.onclick = () => {
       const fpItem = findFalsePositive();
@@ -276,9 +280,9 @@
       } else {
         last = { type: 'no-fp', positions: [] };
       }
-      render(container);
+      render(container, 'fp');
     };
-    resetBtn.onclick = () => { initState(); render(container); };
+    resetBtn.onclick = () => { initState(); render(container, 'reset'); };
 
     btnRow.appendChild(seedBtn);
     btnRow.appendChild(fpBtn);
@@ -294,6 +298,9 @@
     }
 
     container.appendChild(panel);
+
+    const focusTargets = { input, insert: insertBtn, query: queryBtn, seed: seedBtn, fp: fpBtn, reset: resetBtn };
+    if (focusKey) focusTargets[focusKey].focus();
   }
 
   // ── Bootstrap ────────────────────────────────────────────────────────────────

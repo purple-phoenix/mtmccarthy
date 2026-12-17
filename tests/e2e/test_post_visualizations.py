@@ -123,6 +123,97 @@ def test_bloom_filter_reports_distinct_positions_when_two_hashes_overlap(offline
     assert errors == []
 
 
+def test_bloom_filter_keeps_keyboard_focus_across_redraws(offline_page, app_server):
+    page, errors = offline_page
+    open_post(page, app_server, 'bloom-filters-probabilistic-membership')
+    viz = page.locator('#bloom-filter-viz')
+    entry = viz.get_by_role('textbox', name='Item to insert or query')
+    insert = viz.get_by_role('button', name='+ Insert')
+    query = viz.get_by_role('button', name='? Query')
+    seed = viz.get_by_role('button', name='Seed example words')
+    find = viz.get_by_role('button', name='Find a false positive')
+    reset = viz.get_by_role('button', name='↺ Reset')
+    chips = viz.get_by_text('In the set:', exact=True).locator('xpath=following-sibling::div[1]/span')
+    hint = viz.get_by_text('No false positive among short candidates yet', exact=False)
+
+    # The demo draws itself on load without pulling focus into it.
+    expect(entry).to_be_visible()
+    assert page.evaluate("!document.getElementById('bloom-filter-viz').contains(document.activeElement)")
+
+    # Enter on an empty box changes nothing and leaves focus where it was.
+    entry.focus()
+    page.keyboard.press('Enter')
+    expect(entry).to_be_focused()
+    expect(viz.get_by_text('0/32', exact=True)).to_be_visible()
+
+    # Successive inserts from the keyboard: each Enter clears the box and keeps it focused.
+    for count, word in enumerate(('cat', 'dog'), start=1):
+        page.keyboard.type(word)
+        page.keyboard.press('Enter')
+        expect(viz.get_by_text(f'Inserted “{word}”', exact=True)).to_be_visible()
+        expect(entry).to_be_focused()
+        expect(entry).to_have_value('')
+        expect(chips).to_have_count(count)
+        expect(viz.get_by_text('0/32', exact=True)).to_have_count(0)
+
+    # Tab to the buttons and use them one after another.
+    page.keyboard.type('cat')
+    page.keyboard.press('Tab')
+    expect(insert).to_be_focused()
+    page.keyboard.press('Tab')
+    expect(query).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(viz.get_by_text('“cat” is possibly in the set.', exact=True)).to_be_visible()
+    expect(query).to_be_focused()
+    expect(chips).to_have_count(2)
+    page.keyboard.press('Shift+Tab')
+    expect(insert).to_be_focused()
+    page.keyboard.press('Shift+Tab')
+    expect(entry).to_be_focused()
+    page.keyboard.type('owl')
+    page.keyboard.press('Tab')
+    page.keyboard.press('Space')
+    expect(viz.get_by_text('Inserted “owl”', exact=True)).to_be_visible()
+    expect(insert).to_be_focused()
+    expect(chips).to_have_count(3)
+
+    page.keyboard.press('Tab')
+    page.keyboard.press('Tab')
+    expect(seed).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(chips).to_have_count(8)
+    expect(seed).to_be_focused()
+
+    page.keyboard.press('Tab')
+    expect(find).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(viz.get_by_text('⚠️ False positive.', exact=True)).to_be_visible()
+    expect(find).to_be_focused()
+
+    page.keyboard.press('Tab')
+    expect(reset).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(viz.get_by_text('No items yet', exact=False)).to_be_visible()
+    expect(viz.get_by_text('0/32', exact=True)).to_be_visible()
+    expect(reset).to_be_focused()
+
+    # The no-result path of the false-positive search keeps focus too.
+    page.keyboard.press('Shift+Tab')
+    expect(find).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(hint).to_be_visible()
+    expect(find).to_be_focused()
+    page.keyboard.press('Shift+Tab')
+    expect(seed).to_be_focused()
+    page.keyboard.press('Tab')
+    page.keyboard.press('Tab')
+    expect(reset).to_be_focused()
+    page.keyboard.press('Space')
+    expect(hint).to_have_count(0)
+    expect(reset).to_be_focused()
+    assert errors == []
+
+
 def test_max_flow_reset_round_trip(offline_page, app_server):
     page, errors = offline_page
     open_post(page, app_server, 'max-flow-ford-fulkerson')
