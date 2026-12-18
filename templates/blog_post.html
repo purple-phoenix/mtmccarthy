@@ -6,6 +6,8 @@
 {% block meta_description %}{{ post.excerpt or post.body|striptags|truncate(160) }}{% endblock %}
 {% block search_description %}{{ post.search_description or self.meta_description() }}{% endblock %}
 
+{% block canonical_url %}{{ site_url }}{{ url_for('blog_post', slug=post.slug) }}{% endblock %}
+
 {% block og_type %}article{% endblock %}
 
 {% block og_image %}{% if post.image_url and not post.image_url.lower().endswith('.svg') %}{{ post.image_url if post.image_url.startswith('http') else site_url ~ post.image_url }}{% else %}{{ super() }}{% endif %}{% endblock %}
@@ -20,8 +22,8 @@
     'description': post.excerpt or post.body|striptags|truncate(160),
     'datePublished': post.date.strftime('%Y-%m-%d'),
     'dateModified': post.date.strftime('%Y-%m-%d'),
-    'url': site_url ~ request.path,
-    'mainEntityOfPage': {'@type': 'WebPage', '@id': site_url ~ request.path},
+    'url': site_url ~ url_for('blog_post', slug=post.slug),
+    'mainEntityOfPage': {'@type': 'WebPage', '@id': site_url ~ url_for('blog_post', slug=post.slug)},
     'author': {'@type': 'Person', 'name': 'Matt McCarthy', 'url': site_url ~ '/'},
     'publisher': {'@type': 'Person', 'name': 'Matt McCarthy', 'url': site_url ~ '/'}
 } %}
@@ -97,10 +99,10 @@
                 </div>
                 <div class="flex flex-wrap gap-3 text-sm font-semibold">
                     {% if series_prev %}
-                    <a href="/blog/{{ series_prev.slug }}" class="rounded-lg bg-white px-4 py-2 text-purple-700 ring-1 ring-purple-200 hover:bg-purple-100 focus:outline-none focus:ring-2 focus:ring-purple-500">← Part {{ series_part - 1 }}</a>
+                    <a href="{{ url_for('blog_post', slug=series_prev.slug) }}" class="rounded-lg bg-white px-4 py-2 text-purple-700 ring-1 ring-purple-200 hover:bg-purple-100 focus:outline-none focus:ring-2 focus:ring-purple-500">← Part {{ series_part - 1 }}</a>
                     {% endif %}
                     {% if series_next %}
-                    <a href="/blog/{{ series_next.slug }}" class="rounded-lg bg-purple-600 px-4 py-2 text-white hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2">Part {{ series_part + 1 }} →</a>
+                    <a href="{{ url_for('blog_post', slug=series_next.slug) }}" class="rounded-lg bg-purple-600 px-4 py-2 text-white hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2">Part {{ series_part + 1 }} →</a>
                     {% endif %}
                 </div>
             </div>
@@ -192,7 +194,7 @@
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="grid md:grid-cols-2 gap-6">
             {% if prev_post %}
-            <a href="/blog/{{ prev_post.slug }}" class="block bg-white rounded-lg p-6 hover-lift border border-gray-200">
+            <a href="{{ url_for('blog_post', slug=prev_post.slug) }}" class="block bg-white rounded-lg p-6 hover-lift border border-gray-200">
                 <div class="text-sm text-purple-600 mb-2 font-semibold">← Previous Post</div>
                 <h3 class="text-lg font-bold text-gray-900">{{ prev_post.title }}</h3>
             </a>
@@ -200,7 +202,7 @@
             <div></div>
             {% endif %}
             {% if next_post %}
-            <a href="/blog/{{ next_post.slug }}" class="block bg-white rounded-lg p-6 hover-lift border border-gray-200 text-right md:text-left">
+            <a href="{{ url_for('blog_post', slug=next_post.slug) }}" class="block bg-white rounded-lg p-6 hover-lift border border-gray-200 text-right md:text-left">
                 <div class="text-sm text-purple-600 mb-2 font-semibold">Next Post →</div>
                 <h3 class="text-lg font-bold text-gray-900">{{ next_post.title }}</h3>
             </a>
