@@ -70,6 +70,8 @@ def follow(client, href, base=ORIGIN + '/'):
     """
     for _ in range(3):
         parts = urlsplit(urljoin(base, href))
+        if f'{parts.scheme}://{parts.netloc}' != ORIGIN:
+            return f'left the site: {parts.scheme}://{parts.netloc}'
         target = quote(parts.path, safe="/:@!$&'()*+,;=%-._~")
         if parts.query:
             target += '?' + quote(parts.query, safe="/:@!$&'()*+,;=%-._~?")
