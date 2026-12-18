@@ -39,6 +39,7 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 
 ## Sharp edges
 
+- A post's slug is its file name and is not restricted, so never build a post link as `'/blog/' ~ slug`: use `url_for('blog_post', slug=...)`, or `url_path()` in `app.py` for a decoded path (sitemap, slash redirect). `tests/test_blog_link_encoding.py` follows every post link with names holding `#`, `?`, `%23`, spaces and non-ASCII letters.
 - Blog posts are parsed markdown cached in-process per file, invalidated by mtime (`_post_cache` in `app.py`); edits to `content/blog/*.md` show up without a restart.
 - `/chess` calls Chess.com and Lichess with per-request timeout `CHESS_API_TIMEOUT` and an overall deadline `CHESS_FETCH_DEADLINE`. A failed or late fetch leaves that platform's last successful games in the process cache. Both platforms wait five minutes after each refresh attempt, including failures. Test outage behavior with the mocked APIs in `tests/test_chess.py`.
 - `parse_pgn_games()` reads tags only from each game's header, before its first move. Movetext and `{...}` comments, which may span lines, hold tag-shaped lines and blank lines; they never set a tag or split a game. `;` comments, `{...}` comments and `%` escape lines among the tags do not end the header. Anything else outside a comment, even on the same line after a closing `}`, is the first move. A leading byte order mark is ignored. Games split at three newlines (LF or CRLF) outside a comment.

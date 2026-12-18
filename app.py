@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from email.utils import format_datetime
 import json
 import glob
+from urllib.parse import quote
 import re
 import requests
 import secrets
@@ -45,8 +46,18 @@ def page_not_found(error):
         path = request.path[:-1]
         if any(page['path'] == path for page in public_pages()):
             query = request.query_string.decode(errors='replace')
+            path = url_path(path)
             return redirect(f'{path}?{query}' if query else path, code=301)
     return render_template('404.html'), 404
+
+
+def url_path(path):
+    """Percent-encode a decoded path the way `url_for` encodes a route argument.
+
+    Post slugs are file names, so `#`, `?` or a literal `%23` in one would
+    otherwise end or change the address a link opens.
+    """
+    return quote(path, safe="!$&'()*+,/:;=@")
 
 
 @app.context_processor
@@ -928,7 +939,9 @@ def public_pages():
 
 @app.route('/sitemap.xml')
 def sitemap_xml():
-    pages = [{'loc': f"{SITE_URL}{page['path']}", 'lastmod': page['lastmod']}
+    # public_pages() keeps decoded paths so the slash redirect can compare
+    # them with request.path; encode only where an address is written out.
+    pages = [{'loc': f"{SITE_URL}{url_path(page['path'])}", 'lastmod': page['lastmod']}
              for page in public_pages()]
     xml = render_template('sitemap.xml', pages=pages)
     return Response(xml, mimetype='application/xml')
@@ -940,7 +953,7 @@ def feed_xml():
     for post in posts:
         items.append({
             'title': post.get('title', post['slug']),
-            'link': f"{SITE_URL}/blog/{post['slug']}",
+            'link': SITE_URL + url_for('blog_post', slug=post['slug']),
             'description': post.get('excerpt', ''),
             'category': post.get('category'),
             'pub_date': format_datetime(post['date'].replace(tzinfo=timezone.utc)),

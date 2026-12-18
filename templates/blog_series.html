@@ -10,7 +10,7 @@
 {% set item_list.items = item_list.items + [{
     '@type': 'ListItem',
     'position': loop.index,
-    'url': site_url ~ '/blog/' ~ post.slug,
+    'url': site_url ~ url_for('blog_post', slug=post.slug),
     'name': post.title
 }] %}
 {% endfor %}
@@ -51,7 +51,7 @@
         <ol class="space-y-6" aria-label="AstroAI series articles">
             {% for post in series.posts %}
             <li>
-                <a href="/blog/{{ post.slug }}" class="group block rounded-xl border border-gray-200 bg-gray-50 p-6 transition-colors hover:border-purple-300 hover:bg-purple-50 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 sm:p-8">
+                <a href="{{ url_for('blog_post', slug=post.slug) }}" class="group block rounded-xl border border-gray-200 bg-gray-50 p-6 transition-colors hover:border-purple-300 hover:bg-purple-50 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 sm:p-8">
                     <div class="flex gap-5">
                         <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-purple-600 text-lg font-bold text-white" aria-hidden="true">{{ loop.index }}</span>
                         <div class="min-w-0">
