@@ -84,7 +84,8 @@ and blocks third-party resources. The audit includes the interactive demos
 without exceptions. Browser tests also cover the skip link on both page layouts,
 keyboard use of the desktop Interests menu, keyboard focus preservation across
 redraws in the exam-scheduling stepper (including moving focus to Reset when
-Step or Run All disables itself on completion), and text contrast in the
+Step or Run All disables itself on completion, and ignoring auto-repeated
+Enter so a held key cannot reset the finished run), and text contrast in the
 revealed min-cut result.
 
 ## Project Structure
