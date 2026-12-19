@@ -122,9 +122,19 @@ class SecretaryProblemViz {
             return;
         }
 
-        const run = { remaining: count, timer: null };
+        // returnFocus: the run button to give keyboard focus back to at the end
+        const run = { remaining: count, timer: null, returnFocus: null };
         this.activeRun = run;
+        const pressed = this.focusedControl();
+        const fromRunButton = pressed !== null &&
+            this.container.querySelector(pressed).matches('button[data-run]');
         this.setRunButtonsDisabled(true);
+        if (fromRunButton) {
+            // A disabled button drops focus to the page. Reset stays live and
+            // stops the run, so it holds focus until the run ends.
+            run.returnFocus = pressed;
+            this.restoreFocus('#reset');
+        }
 
         const runBatch = () => {
             run.timer = null;
@@ -147,7 +157,11 @@ class SecretaryProblemViz {
             } else {
                 // All batches complete, do full render
                 this.activeRun = null;
-                this.render();
+                // Focus goes back to the pressed button only if it is still
+                // on Reset, where the run put it
+                const stillOnReset = run.returnFocus !== null &&
+                    this.focusedControl() === '#reset';
+                this.render(stillOnReset ? run.returnFocus : this.focusedControl());
             }
         };
 
@@ -165,6 +179,33 @@ class SecretaryProblemViz {
             clearTimeout(run.timer);
         }
         this.activeRun = null;
+    }
+
+    // The control in the widget that has keyboard focus, as a selector that
+    // finds it again after render() replaces it, or null when focus is
+    // anywhere else, so focus is never pulled back once the visitor leaves
+    focusedControl() {
+        const active = document.activeElement;
+        if (!active || !this.container.contains(active)) {
+            return null;
+        }
+        if (active.id) {
+            return '#' + active.id;
+        }
+        if (active.classList.contains('candidates-grid')) {
+            return '.candidates-grid';
+        }
+        return null;
+    }
+
+    restoreFocus(selector) {
+        if (selector === null) {
+            return;
+        }
+        const target = this.container.querySelector(selector);
+        if (target && !target.disabled) {
+            target.focus({ preventScroll: true });
+        }
     }
 
     setRunButtonsDisabled(disabled) {
@@ -251,7 +292,9 @@ class SecretaryProblemViz {
         }).join('');
     }
 
-    render() {
+    // focusTarget: selector of the control to focus once the new controls are
+    // in; by default whichever one had focus before
+    render(focusTarget = this.focusedControl()) {
         const currentRank = this.candidates.length > 0 ? 
             (() => {
                 const sortedScores = [...this.candidates].sort((a, b) => b.score - a.score);
@@ -468,6 +511,18 @@ class SecretaryProblemViz {
                 this.reset();
             };
         }
+
+        // Enter clicks a button on every key repeat. Now that focus stays on
+        // the widget's buttons, a held Enter would keep adding runs, or repeat
+        // on Reset, where a large run moves focus, and cancel it. One press
+        // of Enter is one click.
+        this.container.onkeydown = (event) => {
+            if (event.repeat && event.key === 'Enter' && event.target.matches('button')) {
+                event.preventDefault();
+            }
+        };
+
+        this.restoreFocus(focusTarget);
         
         // Render chart if we have results - ensure DOM is ready
         if (this.results.length > 0) {
