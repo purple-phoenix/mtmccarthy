@@ -1024,3 +1024,129 @@ def test_add_trip_rejects_symlinked_gallery_directory(repo, tmp_path):
     assert gallery_link.is_symlink()
     assert sentinel.read_text(encoding='utf-8') == 'untouched'
     _assert_no_temp_leftovers(repo, ['lisbon-2025'])
+
+
+# ------------------------------------------- re-import keeps photo text
+
+TEXT_TRIP = ['--slug', 'lisbon-2025', '--name', 'Lisbon', '--country', 'Portugal',
+             '--lat', '38.72', '--lng', '-9.14', '--start', '2025-05-10',
+             '--summary', 'A week in Lisbon.']
+
+
+def _text_photos(tmp_path):
+    colors = {'A': (210, 40, 40), 'B': (40, 190, 60), 'C': (40, 60, 220), 'D': (230, 200, 30)}
+    return {key: make_photo(tmp_path / f'{key}.jpg', size=(160, 120), color=color)
+            for key, color in colors.items()}
+
+
+def _describe(repo, slug, texts):
+    """Give the trip's photos, in gallery order, the alt/caption pairs in texts."""
+    travel_file = repo / 'content' / 'travel.json'
+    trips = json.loads(travel_file.read_text(encoding='utf-8'))
+    trip = next(t for t in trips if t['slug'] == slug)
+    for photo, (alt, caption) in zip(trip['photos'], texts):
+        photo['alt'], photo['caption'] = alt, caption
+    travel_file.write_text(json.dumps(trips, indent=2) + '\n', encoding='utf-8')
+
+
+def _texts(trips, slug='lisbon-2025'):
+    trip = next(t for t in trips if t['slug'] == slug)
+    return [(p['alt'], p['caption']) for p in trip['photos']]
+
+
+TEXT = {key: (f'{key} alt', f'{key} caption') for key in 'ABC'}
+BLANK = ('', '')
+
+
+@pytest.mark.parametrize('order', ['ABC', 'CAB', 'AC', 'ADC'])
+def test_reimport_keeps_each_photos_own_text(repo, tmp_path, capsys, order):
+    photos = _text_photos(tmp_path)
+    run(repo, *TEXT_TRIP, photos=[photos[k] for k in 'ABC'])
+    _describe(repo, 'lisbon-2025', [TEXT[k] for k in 'ABC'])
+    capsys.readouterr()
+
+    trips = run(repo, *TEXT_TRIP, photos=[photos[k] for k in order])
+
+    assert _texts(trips) == [TEXT.get(k, BLANK) for k in order]
+    dropped = 3 - len(set(order) & set('ABC'))
+    assert f'{dropped} described photo(s) were not carried over' in capsys.readouterr().out
+
+
+def test_reimport_leaves_identical_photos_blank_and_reports_them(repo, tmp_path, capsys):
+    photos = _text_photos(tmp_path)
+    twin = make_photo(tmp_path / 'A-again.jpg', size=(160, 120), color=(210, 40, 40))
+    run(repo, *TEXT_TRIP, photos=[photos['A'], twin, photos['B']])
+    _describe(repo, 'lisbon-2025', [TEXT['A'], ('twin alt', 'twin caption'), TEXT['B']])
+    capsys.readouterr()
+
+    trips = run(repo, *TEXT_TRIP, photos=[photos['A'], twin, photos['B']])
+
+    assert _texts(trips) == [BLANK, BLANK, TEXT['B']]
+    out = capsys.readouterr().out
+    assert 'Kept the alt text and caption of 1 photo(s)' in out
+    assert '2 described photo(s) were not carried over' in out
+
+
+def test_reimport_over_a_sample_drops_its_text_and_leaves_other_trips(repo, tmp_path, capsys):
+    photos = _text_photos(tmp_path)
+    other = make_photo(tmp_path / 'boston.jpg', size=(160, 120), color=(90, 90, 90))
+    run(repo, '--slug', 'boston-2024', '--name', 'Boston', '--country', 'United States',
+        '--lat', '42.36', '--lng', '-71.06', '--start', '2024-10-04',
+        '--summary', 'Keep me.', photos=[other])
+    _describe(repo, 'boston-2024', [('Boston alt', 'Boston caption')])
+    run(repo, *TEXT_TRIP, photos=[photos['A'], photos['B']])
+    _describe(repo, 'lisbon-2025', [TEXT['A'], TEXT['B']])
+    travel_file = repo / 'content' / 'travel.json'
+    trips = json.loads(travel_file.read_text(encoding='utf-8'))
+    trips[1]['sample'] = True
+    travel_file.write_text(json.dumps(trips), encoding='utf-8')
+    boston_before = trips[0]
+    capsys.readouterr()
+
+    trips = run(repo, *TEXT_TRIP, photos=[photos['A'], photos['B']])
+
+    assert _texts(trips) == [BLANK, BLANK]
+    assert 'sample' not in trips[1]
+    assert trips[0] == boston_before
+    assert 'not carried over' not in capsys.readouterr().out
+
+
+def test_interrupted_reimport_keeps_the_old_gallery_and_its_text(repo, tmp_path, monkeypatch):
+    photos = _text_photos(tmp_path)
+    run(repo, *TEXT_TRIP, photos=[photos[k] for k in 'ABC'])
+    _describe(repo, 'lisbon-2025', [TEXT[k] for k in 'ABC'])
+    before = _snapshot_tree(repo)
+
+    def fail_replace(*_args):
+        raise OSError('disk went away')
+
+    monkeypatch.setattr(add_trip.os, 'replace', fail_replace)
+    with pytest.raises(OSError, match='disk went away'):
+        add_trip.main(['--root', str(repo), *TEXT_TRIP,
+                       *[str(photos[k]) for k in 'CAB']])
+
+    assert _snapshot_tree(repo) == before
+    _assert_no_temp_leftovers(repo, ['lisbon-2025'])
+
+
+def test_reimport_carries_no_text_when_an_old_photo_cannot_be_read(repo, tmp_path, monkeypatch, capsys):
+    photos = _text_photos(tmp_path)
+    twin = make_photo(tmp_path / 'A-again.jpg', size=(160, 120), color=(210, 40, 40))
+    run(repo, *TEXT_TRIP, photos=[photos['A'], twin, photos['B']])
+    _describe(repo, 'lisbon-2025', [TEXT['A'], ('twin alt', 'twin caption'), TEXT['B']])
+    twin_file = repo / 'static' / 'images' / 'travel' / 'lisbon-2025' / '02.webp'
+    real_read = Path.read_bytes
+
+    def unreadable_twin(path):
+        if path == twin_file:
+            raise PermissionError(path)
+        return real_read(path)
+
+    monkeypatch.setattr(Path, 'read_bytes', unreadable_twin)
+    capsys.readouterr()
+
+    trips = run(repo, *TEXT_TRIP, photos=[photos['A'], photos['B']])
+
+    # With the twin unreadable, A only looks unique; it must not take either text.
+    assert _texts(trips) == [BLANK, BLANK]
+    assert '3 described photo(s) were not carried over' in capsys.readouterr().out
